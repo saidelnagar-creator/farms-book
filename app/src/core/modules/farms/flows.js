@@ -3,10 +3,10 @@
 // الواجهة تعرض النتيجة للمراجعة ثم تحفظها ككتلة واحدة (book.addEntries).
 import { entity } from '../../engine.js';
 import { splitByWeights } from '../../money.js';
-import { cmp, ymOf } from '../../util.js';
+import { cmp, todayISO, ymOf } from '../../util.js';
 import { ME } from '../common.js';
-import { farmData } from './calc.js';
-import { joinByBirds, removeStake, sellStake, sharesAt, splitAmount } from './shares-math.js';
+import { computeAll, farmData } from './calc.js';
+import { effectiveDate, joinByBirds, removeStake, sellStake, sharesAt, splitAmount } from './shares-math.js';
 
 // تقسيم مبلغ (وكمية اختيارية) على دورات بعدد طيور كل دورة في تاريخ.
 export function allocsByBirds(state, cycleIds, date, amount, qty = null) {
@@ -56,6 +56,13 @@ export function suggestPaymentAllocs(state, personId, dir, amount, today) {
   return [...out.entries()].map(([cycleId, a]) => ({ cycleId, amount: a }));
 }
 
+// محاكاة: الحسابات لو أُضيفت قيود (دون حفظ). keep: فلتر للقيود الموجودة.
+function simulate(state, extra = [], keep = () => true) {
+  const added = extra.map((e, i) => ({ ...e, id: `__sim${i}`, ts: '9999-12-31T00:00:00.000Z', voided: null }));
+  return computeAll({ ...state, entries: [...state.entries.filter(keep), ...added], version: -1 }, todayISO());
+}
+const posIn = (d, cycleId, personId) => d.cycles.get(cycleId)?.people.get(personId)?.position || 0;
+
 const currentStakes = (state, cycleId, date) => {
   const C = farmData(state, date).cycles.get(cycleId);
   if (!C) throw new Error('الدورة غير موجودة');
@@ -87,9 +94,11 @@ export function exitPartnerEntries(state, { cycleId, personId, date, settle = nu
   const { C, stakes } = currentStakes(state, cycleId, date);
   if (!stakes.some((s) => s.personId === personId)) throw new Error('ليس شريكاً حالياً في الدورة');
   const next = removeStake(stakes, personId);
-  const position = C.people.get(personId)?.position || 0;
+  const sharesEntry = { kind: 'shares', cycleId, date, from: date, stakes: next, note: `خروج ${entity(state, 'person', personId)?.name || ''}` };
+  // رصيده بعد تطبيق حصص الخروج (القيود من تاريخ الخروج تتوزع على الباقيين).
+  const position = posIn(simulate(state, [sharesEntry]), cycleId, personId);
   const amount = settle ?? position;
-  const list = [{ kind: 'shares', cycleId, date, from: date, stakes: next, note: `خروج ${entity(state, 'person', personId)?.name || ''}` }];
+  const list = [sharesEntry];
   if (amount > 0) list.push({ kind: 'payment', personId, dir: 'out', amount, date, allocs: [{ cycleId, amount }], note: 'تصفية حساب عند الخروج' });
   else if (amount < 0) list.push({ kind: 'payment', personId, dir: 'in', amount: -amount, date, allocs: [{ cycleId, amount: -amount }], note: 'تصفية حساب عند الخروج' });
   return { entries: list, stakes: next, position };
@@ -97,9 +106,11 @@ export function exitPartnerEntries(state, { cycleId, personId, date, settle = nu
 
 // بيع حصة (أو جزء منها) لشريك آخر: الفلوس بين الاتنين بره الدفتر؛ الدفتر ينقل نفس النسبة من رصيد البائع للمشتري.
 export function sellStakeEntries(state, { cycleId, fromId, toId, date, part, move = null }) {
-  const { C, stakes } = currentStakes(state, cycleId, date);
+  const { stakes } = currentStakes(state, cycleId, date);
   const next = sellStake(stakes, fromId, toId, part);
-  const pos = C.people.get(fromId)?.position || 0;
+  // رصيد البائع حتى يوم البيع (بدون القيود من تاريخ البيع): الجزء المباع منه يروح للمشتري.
+  const before = (e) => e.kind === 'shares' || (e.allocs ? effectiveDate(e) : e.date) < date || e.cycleId !== cycleId && !e.allocs?.some((a) => a.cycleId === cycleId);
+  const pos = posIn(simulate(state, [], before), cycleId, fromId);
   const suggested = pos > 0 ? Math.round((pos * part.num) / part.den) : 0;
   const amount = move ?? suggested;
   const list = [{ kind: 'shares', cycleId, date, from: date, stakes: next, note: 'بيع حصة' }];

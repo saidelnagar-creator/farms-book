@@ -5,7 +5,7 @@ import { checkbox, chips, confirmDialog, dateInput, errorBox, field, intInput, m
 import { commitEntry, saveButton } from '../forms-common.js';
 import { entity, isClosed, listEntities } from '../../core/engine.js';
 import { BREEDS, CYCLE_KINDS, CYCLE_STATUS } from '../../core/modules/farms/config.js';
-import { farmData, scopeOf } from '../../core/modules/farms/calc.js';
+import { scopeOf } from '../../core/modules/farms/calc.js';
 import { ME } from '../../core/modules/common.js';
 import { activeCycles, clean, cycleById, cycleLabel, cyclePick, need } from './widgets.js';
 import { sharesForm } from './partners.js';
@@ -242,11 +242,8 @@ export function countForm({ cycleId = null, item = 'feed', old = null } = {}) {
     const hint = h('div', { class: 'hint' });
     const draw = () => {
       clear(box);
-      if (it === 'cash') {
-        const exp = farmData(ctx.state, ctx.today());
-        box.append(field('النقدية اللي معاك فعلاً (كل المزارع)', amount), h('div', { class: 'hint', text: 'التطبيق يقارنها بالمحسوب من الحركات لحد التاريخ ده.' }));
-        void exp;
-      } else box.append(field('الدورة', cyc), field(it === 'birds' ? 'عدد الطيور الحية' : `العلف الموجود في المخزن${unit ? ` (${unit})` : ''}`, qty), hint);
+      if (it === 'cash') box.append(field('النقدية اللي معاك فعلاً (كل المزارع)', amount), h('div', { class: 'hint', text: 'التطبيق يقارنها بالمحسوب من الحركات لحد التاريخ ده (في الرئيسية).' }));
+      else box.append(field('الدورة', cyc), field(it === 'birds' ? 'عدد الطيور الحية' : `العلف الموجود في المخزن${unit ? ` (${unit})` : ''}`, qty), hint);
       hint.textContent = it === 'feed' ? 'من جردين ورا بعض + المشترى بينهم بيتحسب المستهلك فعلاً، وكام يوم العلف يكفي.' : it === 'birds' ? 'العدد ده بيبقى الأساس، والنافق والمباع بعده بيتخصم منه.' : '';
     };
     draw();

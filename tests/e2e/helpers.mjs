@@ -52,34 +52,3 @@ export async function swReady(page) {
     if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
   });
 }
-
-// إضافة شخص من زر «+ جديد» داخل حقل.
-export async function newPerson(page, scope, name) {
-  await scope.getByRole('button', { name: '+ جديد' }).click();
-  await page.locator('.dialog input').fill(name);
-  await page.locator('.dialog').getByRole('button', { name: 'إضافة' }).click();
-}
-
-// دورة بشركاء: أنا 1/3، شريك تابع 1/6، المدير 1/2.
-export async function createCycle(page, { name = 'دورة-اختبار', start = '2025-05-05', settle = '2025-10' } = {}) {
-  await go(page, '#/poultry');
-  await page.getByRole('button', { name: 'دورة جديدة' }).click();
-  const s = sheet(page);
-  await s.getByLabel('اسم مميز للدورة').fill(name);
-  await s.getByLabel('تاريخ البداية').fill(start);
-  await s.getByLabel('عدد الطيور عند الشراء').fill('5000');
-  if (settle) await s.getByLabel('أول شهر منتظم في التسوية').selectOption(settle);
-  await newPerson(page, s.locator('.field', { hasText: 'المدير' }), 'مدير الاختبار');
-  await s.getByRole('button', { name: 'حفظ' }).click();
-  await page.waitForSelector('.sheet .lines');
-  const lines = page.locator('.sheet .line');
-  await lines.nth(0).locator('input').first().fill('1/3');
-  await lines.nth(1).locator('input').first().fill('1/2');
-  await page.locator('.sheet').getByRole('button', { name: '+ شريك' }).click();
-  await newPerson(page, lines.nth(2), 'شريك تابع');
-  await lines.nth(2).locator('input').first().fill('1/6');
-  await lines.nth(2).locator('select').last().selectOption({ label: 'تابع لـ أنا' });
-  await page.locator('.sheet').getByRole('button', { name: 'حفظ الحصص' }).click();
-  await page.waitForFunction(() => !document.querySelector('.sheet'));
-  return page.evaluate(() => location.hash.split('/')[3]);
-}

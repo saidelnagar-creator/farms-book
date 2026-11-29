@@ -5,7 +5,7 @@ import { QTY, lineAmount } from '../../money.js';
 import { addDays, addMonths, cmp, todayISO, ymOf } from '../../util.js';
 import { ME } from '../common.js';
 import { DECISION_RULES, PRICE_CHECK } from './config.js';
-import { farmData, monthKpis, priceCheck, salePriceAvg, unitPriceStats } from './calc.js';
+import { cashAt, farmData, monthKpis, priceCheck, salePriceAvg, unitPriceStats } from './calc.js';
 
 export const isActive = (C) => (C.cycle.status || 'active') === 'active' && !C.cycle.archived;
 
@@ -158,7 +158,13 @@ export function dashboard(state, today = todayISO()) {
     farms.set(k, f);
   }
 
-  return { data, totals, rows, feed, dues, alerts, prices, farms: [...farms.values()] };
+  // آخر جرد نقدية: المعدود مقابل المحسوب من الحركات لحد تاريخه.
+  const lastCash = data.general.cashCounts.slice().sort((a, b) => cmp(a.date, b.date) || cmp(a.ts, b.ts)).pop() || null;
+  const cashCheck = lastCash ? { date: lastCash.date, reported: lastCash.amount, expected: cashAt(state, lastCash.date), diff: lastCash.amount - cashAt(state, lastCash.date) } : null;
+  if (cashCheck && cashCheck.diff) add('warn', `جرد النقدية ${cashCheck.date}: ${cashCheck.diff > 0 ? 'زيادة' : 'عجز'} ${(Math.abs(cashCheck.diff) / 100).toLocaleString('en-US')} عن المحسوب`, '#/entries', 'راجع حركات ناقصة أو مكررة');
+  alerts.sort((a, b) => rank[a.level] - rank[b.level]);
+
+  return { data, totals, rows, feed, dues, alerts, prices, farms: [...farms.values()], cashCheck };
 }
 
 // تقرير الأسعار: متوسط سعر الطبق والعلف ولحم الطيور شهراً بشهر (كل الدورات).

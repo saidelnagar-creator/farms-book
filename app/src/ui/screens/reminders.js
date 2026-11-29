@@ -1,4 +1,4 @@
-// التذكيرات: المحسوبة من القطاعات (مثل شهور التسوية المفتوحة) + تذكيرات يدوية بتكرار.
+// التذكيرات: المحسوبة (شهور مفتوحة، آجل مستحق) + تذكيرات يدوية بتكرار.
 import { h } from '../dom.js';
 import { ctx, F } from '../ctx.js';
 import { badge, checkbox, dateInput, empty, errorBox, field, list, openSheet, row, sectionTitle, selectInput, textArea, textInput, toast } from '../components.js';
@@ -11,7 +11,7 @@ import { reminderRow } from './home.js';
 export function reminderForm(item = null) {
   openSheet(item ? 'تعديل تذكير' : 'تذكير جديد', (body, close) => {
     const err = errorBox();
-    const title = textInput(item?.title || '', 'مثال: تجديد ترخيص العربية');
+    const title = textInput(item?.title || '', 'مثال: تحصين عنبر 2');
     const date = dateInput(item?.date);
     const repeat = selectInput(Object.entries(REPEATS).map(([value, label]) => ({ value, label })), item?.repeat || 'none');
     const note = textArea(item?.note || '');

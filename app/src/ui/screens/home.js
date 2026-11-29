@@ -66,6 +66,7 @@ export function homeScreen() {
       stat('صافي نصيبك', F.money(t.mine), { valueClass: signClass(t.mine), hint: 'رصيدك كشريك في كل الدورات', onclick: () => ctx.nav('#/person/me'), pg: 'home' }),
       stat('العلف المطلوب', d.feed.amount === null ? '—' : F.money(d.feed.amount), { hint: `للـ${F.num(d.feed.horizon)} يوم الجاية${d.feed.unknown ? ` (${F.num(d.feed.unknown)} دورة بدون بيانات علف)` : ''}`, onclick: () => ctx.nav('#/feed'), pg: 'home' }),
     ),
+    d.cashCheck ? h('div', { class: `muted small ${d.cashCheck.diff ? 'neg' : ''}`, text: `آخر جرد نقدية (${F.date(d.cashCheck.date)}): ${F.money(d.cashCheck.reported)} · المحسوب ${F.money(d.cashCheck.expected)}${d.cashCheck.diff ? ` · الفرق ${F.money(d.cashCheck.diff, { sign: true })}` : ' ✓'}` }) : null,
     h('div', { class: 'btn-row' }, h('button', { class: 'btn primary', text: '+ تسجيل', onclick: () => quickAdd() }), h('button', { class: 'btn', text: 'إنتاج اليوم', onclick: () => dailyForm() })),
   );
 

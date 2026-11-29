@@ -251,3 +251,39 @@ test('تصدير الإكسيل: الشيتات والأرقام بالجنيه'
   const bytes = buildXlsx(sheets);
   assert.ok(bytes.length > 1000 && bytes[0] === 0x50 && bytes[1] === 0x4b);
 });
+
+test('خروج في نفس يوم قيود: التصفية بعد تطبيق حصص الخروج فيصبح الرصيد صفراً', () => {
+  const b = demoBook();
+  b.addEntry(pay('a', 'in', '2026-01-02', L(1000), one('c1', L(1000))), opts);
+  b.addEntry(exp('2026-02-20', 'labor', L(600), one('c1', L(600))), opts);
+  const { entries, position } = exitPartnerEntries(b.state, { cycleId: 'c1', personId: 'a', date: '2026-02-20' });
+  assert.equal(position, L(1000));
+  b.addEntries(entries, opts);
+  assert.equal(pos(b, 'c1', 'a'), 0);
+  assert.equal(pos(b, 'c1', 'me'), -L(600));
+});
+
+test('جرد النقدية: الفرق عن المحسوب يظهر تنبيهاً', () => {
+  const b = demoBook();
+  b.addEntry(pay('a', 'in', '2026-01-02', L(1000), one('c1', L(1000))), opts);
+  b.addEntry({ kind: 'count', item: 'cash', date: '2026-01-03', amount: L(900) }, opts);
+  const d = dashboard(b.state, TODAY);
+  assert.deepEqual(d.cashCheck, { date: '2026-01-03', reported: L(900), expected: L(1000), diff: -L(100) });
+  assert.ok(d.alerts.some((a) => /عجز 100/.test(a.title)));
+});
+
+test('Drive: إنشاء ملف إكسيل بطلب multipart ثنائي', async () => {
+  const { driveCreateFile } = await import('../../app/src/core/drive.js');
+  let req = null;
+  const fetchFn = async (url, init) => {
+    req = { url, init };
+    return { ok: true, status: 200, json: async () => ({ id: 'F1', modifiedTime: 'x' }) };
+  };
+  const r = await driveCreateFile({ token: 'T', name: 'farms-book-2026-11.xlsx', mime: 'application/x', bytes: new Uint8Array([80, 75, 3, 4]), fetchFn });
+  assert.equal(r.fileId, 'F1');
+  assert.match(req.url, /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?uploadType=multipart/);
+  assert.equal(req.init.headers.Authorization, 'Bearer T');
+  const text = await req.init.body.text();
+  assert.match(text, /farms-book-2026-11\.xlsx/);
+  assert.ok(text.includes('PK\u0003\u0004'));
+});
