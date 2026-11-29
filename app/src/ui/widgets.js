@@ -13,14 +13,19 @@ export function ui(key, defaults) {
 
 export const collator = new Intl.Collator('ar', { numeric: true });
 
-export function entryRow(e, { showMonth = true } = {}) {
+// سطر قيد. cycleId: يعرض نصيب هذه الدورة من القيد المقسوم.
+export function entryRow(e, { cycleId = null, showCycles = true } = {}) {
   const d = describeEntry(ctx.state, e);
-  const amount = d.amount ? (d.sign > 0 ? F.money(d.amount, { sign: true }) : d.sign < 0 ? F.money(-d.amount) : F.money(d.amount)) : '';
-  const sub = [e.dateUnknown ? 'تاريخ غير معروف' : F.date(e.date), showMonth && e.month && e.month !== e.date.slice(0, 7) ? `على حساب ${F.month(e.month)}` : '', e.note].filter(Boolean).join(' · ');
+  let amount = d.amount;
+  if (cycleId && e.allocs) amount = e.allocs.filter((a) => a.cycleId === cycleId).reduce((s, a) => s + a.amount, 0);
+  const shown = amount ? (d.sign > 0 ? F.money(amount, { sign: true }) : d.sign < 0 ? F.money(-amount) : F.money(amount)) : '';
+  const credit = e.partyId && e.paid !== undefined && e.paid < e.amount ? (e.paid ? 'جزء آجل' : 'آجل') : '';
+  const split = cycleId && e.allocs?.length > 1 ? `من ${F.money(d.amount)}` : '';
+  const sub = [F.date(e.date), e.month && e.month !== e.date.slice(0, 7) ? `على حساب ${F.month(e.month)}` : '', showCycles && !cycleId ? d.cycles : '', split, credit, e.note].filter(Boolean).join(' · ');
   return row({
     title: d.title,
     subtitle: sub,
-    value: amount,
+    value: shown,
     valueClass: e.voided ? '' : d.sign > 0 ? 'pos' : d.sign < 0 ? 'neg' : '',
     cls: e.voided ? 'voided' : '',
     badge: e.voided ? badge('ملغى', 'bad') : e.replaces ? badge('معدَّل', 'info') : null,
@@ -31,9 +36,9 @@ export function entryRow(e, { showMonth = true } = {}) {
   });
 }
 
-export function entryList(entries, { emptyText = 'لا توجد حركات', limit = 300 } = {}) {
+export function entryList(entries, { emptyText = 'لا توجد حركات', limit = 300, cycleId = null } = {}) {
   if (!entries.length) return empty(emptyText);
-  const el = list(entries.slice(0, limit).map((e) => entryRow(e)));
+  const el = list(entries.slice(0, limit).map((e) => entryRow(e, { cycleId })));
   if (entries.length > limit) el.append(h('div', { class: 'empty small', text: `يُعرض ${F.num(limit)} من ${F.num(entries.length)}` }));
   return el;
 }

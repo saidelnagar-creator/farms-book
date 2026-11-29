@@ -30,5 +30,5 @@ export function startServer({ port = 0, getRoot, base = '/' } = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(process.argv[3] || join(dirname(fileURLToPath(import.meta.url)), '../app'));
-  startServer({ port: Number(process.argv[2]) || 8080, getRoot: () => root }).then((s) => console.log(`دفتر الخير: ${s.url}`));
+  startServer({ port: Number(process.argv[2]) || 8080, getRoot: () => root }).then((s) => console.log(`دفتر المزارع: ${s.url}`));
 }

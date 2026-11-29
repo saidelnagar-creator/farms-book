@@ -4,11 +4,9 @@ import { ctx } from './ctx.js';
 
 export const PRIVACY_GROUPS = Object.freeze({
   home: 'أرقام الرئيسية',
-  poultry: 'الدواجن',
-  car: 'العربية',
-  money: 'السلف والجمعيات والأمانات',
-  people: 'الأشخاص والأرصدة',
-  finance: 'وضعي المالي',
+  farms: 'المزارع والدورات',
+  partners: 'الشركاء وأرصدتهم',
+  parties: 'الآجل (موردين وتجار)',
   entries: 'الحركات',
   other: 'أخرى',
 });

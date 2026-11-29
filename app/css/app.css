@@ -1,14 +1,14 @@
-/* مساعدي — موبايل أولاً، RTL، أزرار كبيرة. */
+/* دفتر المزارع — موبايل أولاً، RTL، أزرار كبيرة. */
 :root {
-  --bg: #f4f6f3;
+  --bg: #f7f3ec;
   --surface: #ffffff;
-  --surface-2: #eef2ec;
-  --text: #17211a;
-  --muted: #5f6d62;
-  --line: #dde5de;
-  --primary: #2f6b3f;
+  --surface-2: #f1ebe1;
+  --text: #22190f;
+  --muted: #6d6152;
+  --line: #e6ddd0;
+  --primary: #8a4f12;
   --primary-ink: #ffffff;
-  --primary-soft: #dcefe0;
+  --primary-soft: #f6e4cb;
   --ok: #15803d;
   --ok-soft: #dcf5e4;
   --warn: #b45309;
@@ -25,15 +25,15 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1511;
-    --surface: #18211a;
-    --surface-2: #202b22;
-    --text: #e8efe9;
-    --muted: #9db2a2;
-    --line: #2c3a2f;
-    --primary: #62c27f;
-    --primary-ink: #06200f;
-    --primary-soft: #16361f;
+    --bg: #15110c;
+    --surface: #1f1912;
+    --surface-2: #2a2219;
+    --text: #f1e9df;
+    --muted: #b8a891;
+    --line: #3a3024;
+    --primary: #e8a75a;
+    --primary-ink: #2a1703;
+    --primary-soft: #3d2a12;
     --ok: #4ade80;
     --ok-soft: #12351f;
     --warn: #fbbf24;
@@ -1458,4 +1458,25 @@ body.sheet-open {
 .price-review .warn-line {
   font-weight: 800;
   margin-top: 4px;
+}
+
+/* دفتر المزارع: خيارات إضافية قابلة للطي، وسطور الدورات في النماذج */
+details.more-opts {
+  margin: 10px 0;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+details.more-opts > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 15px;
+  padding: 4px 0;
+}
+.line > .title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.lines .check {
+  min-height: 40px;
 }

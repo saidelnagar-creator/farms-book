@@ -20,7 +20,8 @@ test('كل المسارات نسبية ولا روابط خارجية إلا Goo
   for (const f of files.filter((x) => x.endsWith('.js'))) {
     const src = readFileSync(join(ROOT, 'app', f), 'utf8');
     for (const m of src.matchAll(/from '([^']+)'/g)) assert.ok(m[1].startsWith('.'), `استيراد غير نسبي في ${f}: ${m[1]}`);
-    const allowed = f === 'src/core/drive.js' ? '|accounts\\.google\\.com/o/oauth2|www\\.googleapis\\.com/' : '';
+    // روابط مسموحة: Google Drive في وحدته فقط، وأسماء نطاقات XML في كاتب الإكسيل (معرّفات لا اتصالات).
+    const allowed = f === 'src/core/drive.js' ? '|accounts\\.google\\.com/o/oauth2|www\\.googleapis\\.com/' : f === 'src/core/xlsx.js' ? '|schemas\\.openxmlformats\\.org/' : '';
     assert.ok(!new RegExp(`https?://(?!www\\.w3\\.org${allowed})`).test(src), `رابط خارجي في ${f}`);
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function\(/.test(src), `كود غير آمن (innerHTML/eval) في ${f}`);
   }

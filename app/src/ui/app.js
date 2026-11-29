@@ -6,35 +6,41 @@ import { RULES } from '../config/rules.js';
 import { APP_NAME } from '../config/version.js';
 import { normalizeDigits } from '../core/money.js';
 import { pinMatches, makePinRecord } from './pin.js';
-import { homeScreen } from './screens/home.js';
-import { sectorsScreen, groupsScreen } from './screens/sectors.js';
-import { peopleScreen, personScreen } from './screens/people.js';
-import { financeScreen } from './screens/finance.js';
-import { moreScreen, settingsScreen, listsScreen, aboutScreen } from './screens/more.js';
+import { homeScreen, feedScreen } from './screens/home.js';
+import { farmsScreen, farmScreen, cycleScreen, monthScreen, cyclePersonScreen } from './screens/farms.js';
+import { partnersScreen, personScreen, partiesScreen, partyScreen } from './screens/people.js';
+import { moreScreen, settingsScreen, listsScreen, aboutScreen, batchesScreen } from './screens/more.js';
 import { backupScreen } from './screens/backup.js';
 import { remindersScreen } from './screens/reminders.js';
 import { helpScreen } from './screens/help.js';
-import { entryScreen } from './screens/entry.js';
-import { UI_MODULES } from './modules/index.js';
+import { entryScreen, entriesScreen } from './screens/entry.js';
+import { pricesScreen } from './screens/prices.js';
 import { PRIVACY_GROUPS, anyHidden, isCustomizing, isHidden, privacyState, setAllPrivacy, setCustomizing, toggleAllPrivacy, toggleGroupPrivacy } from './privacy.js';
 
 // [مسار، شاشة، التبويب، مجموعة الخصوصية]
 const ROUTES = [
   [/^\/?$/, homeScreen, 'home', 'home'],
-  [/^\/sectors$/, sectorsScreen, 'sectors', 'other'],
-  [/^\/groups$/, groupsScreen, 'sectors', 'other'],
-  [/^\/people$/, peopleScreen, 'people', 'people'],
-  [/^\/person\/([^/]+)$/, (m) => personScreen({ id: m[1] }), 'people', 'people'],
-  [/^\/finance$/, financeScreen, 'finance', 'finance'],
+  [/^\/feed$/, feedScreen, 'home', 'home'],
+  [/^\/prices$/, pricesScreen, 'home', 'other'],
+  [/^\/farms$/, farmsScreen, 'farms', 'farms'],
+  [/^\/farm\/([^/]+)$/, (m) => farmScreen({ id: m[1] }), 'farms', 'farms'],
+  [/^\/cycle\/([^/]+)\/month\/(\d{4}-\d{2})$/, (m) => monthScreen({ id: m[1], month: m[2] }), 'farms', 'farms'],
+  [/^\/cycle\/([^/]+)\/person\/([^/]+)$/, (m) => cyclePersonScreen({ id: m[1], personId: m[2] }), 'farms', 'partners'],
+  [/^\/cycle\/([^/]+)(?:\/([a-z]+))?$/, (m) => cycleScreen({ id: m[1], tab: m[2] || 'summary' }), 'farms', 'farms'],
+  [/^\/partners$/, partnersScreen, 'partners', 'partners'],
+  [/^\/person\/([^/]+)$/, (m) => personScreen({ id: m[1] }), 'partners', 'partners'],
+  [/^\/parties$/, partiesScreen, 'parties', 'parties'],
+  [/^\/party\/([^/]+)$/, (m) => partyScreen({ id: m[1] }), 'parties', 'parties'],
+  [/^\/entries$/, entriesScreen, 'more', 'entries'],
+  [/^\/entry\/([^/]+)$/, (m) => entryScreen({ id: m[1] }), 'farms', 'entries'],
   [/^\/more$/, moreScreen, 'more', 'other'],
   [/^\/settings$/, settingsScreen, 'more', 'other'],
   [/^\/lists$/, listsScreen, 'more', 'other'],
+  [/^\/batches$/, batchesScreen, 'more', 'other'],
   [/^\/about$/, aboutScreen, 'more', 'other'],
   [/^\/backup$/, backupScreen, 'more', 'other'],
   [/^\/reminders$/, remindersScreen, 'home', 'other'],
   [/^\/help$/, helpScreen, 'more', 'other'],
-  [/^\/entry\/([^/]+)$/, (m) => entryScreen({ id: m[1] }), 'sectors', 'entries'],
-  ...UI_MODULES.flatMap((m) => m.routes),
 ];
 
 function privacyBar() {
@@ -63,9 +69,9 @@ function privacyBar() {
 
 const TABS = [
   ['#/', 'home', 'الرئيسية', 'home'],
-  ['#/sectors', 'grid', 'القطاعات', 'sectors'],
-  ['#/people', 'users', 'الأشخاص', 'people'],
-  ['#/finance', 'wallet', 'وضعي المالي', 'finance'],
+  ['#/farms', 'grid', 'المزارع', 'farms'],
+  ['#/partners', 'users', 'الشركاء', 'partners'],
+  ['#/parties', 'wallet', 'الآجل', 'parties'],
   ['#/more', 'more', 'المزيد', 'more'],
 ];
 

@@ -10,11 +10,11 @@ const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../app/icons');
 
 const svg = (pad) => `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#2f6b3f"/>
+  <rect width="512" height="512" fill="#8a4f12"/>
   <g transform="translate(256 256) scale(${pad}) translate(-256 -256)">
-    <path d="M256 92c-62 0-118 104-118 190a118 118 0 0 0 236 0c0-86-56-190-118-190z" fill="#fff7e6"/>
-    <path d="M196 300l42 42 84-92" fill="none" stroke="#2f6b3f" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="132" y="408" width="248" height="22" rx="11" fill="#cfe6d4"/>
+    <path d="M96 236L256 112l160 124v176a12 12 0 0 1-12 12H108a12 12 0 0 1-12-12z" fill="#fbe7c6"/>
+    <path d="M256 216c-34 0-64 56-64 102a64 64 0 0 0 128 0c0-46-30-102-64-102z" fill="#8a4f12"/>
+    <path d="M70 248L256 104l186 144" fill="none" stroke="#fbe7c6" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>`;
 

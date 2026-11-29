@@ -88,3 +88,12 @@ export async function driveDownload({ token, fileId = null, name = DRIVE_FILE_NA
   if (!res.ok) throw new DriveError(`تعذّر تنزيل النسخة (${res.status})`, res.status);
   return { fileId: id, text: await res.text() };
 }
+
+// ينشئ ملفاً جديداً (ثنائي، مثل إكسيل) في Drive — نسخة شهرية تُقرأ بدون التطبيق. يعيد { fileId }.
+export async function driveCreateFile({ token, name, mime, bytes, fetchFn = globalThis.fetch }) {
+  const boundary = 'fb' + Math.random().toString(36).slice(2);
+  const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: mime })}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`;
+  const body = new Blob([head, bytes, `\r\n--${boundary}--`]);
+  const r = await call(fetchFn, `${DRIVE_UPLOAD}?uploadType=multipart&fields=id,modifiedTime`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  return { fileId: r.id, modifiedTime: r.modifiedTime };
+}

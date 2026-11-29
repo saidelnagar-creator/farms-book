@@ -13,12 +13,12 @@ test('يعمل بدون إنترنت بعد أول فتح، والبيانات �
   try {
     await openApp(page, t.url);
     await swReady(page);
-    await page.evaluate(() => window.__fb.store.run((b) => b.upsert('person', { id: 'off', name: 'شخص أوفلاين' })));
+    await page.evaluate(() => window.__fb.store.run((b) => b.upsert('farm', { id: 'off', name: 'مزرعة أوفلاين' })));
     await context.setOffline(true);
     await page.reload();
     await page.waitForSelector('.tabbar');
-    await go(page, '#/people');
-    assert.match(await page.locator('#screen').innerText(), /شخص أوفلاين/);
+    await go(page, '#/farms');
+    assert.match(await page.locator('#screen').innerText(), /مزرعة أوفلاين/);
   } finally {
     await t.close();
   }
@@ -74,14 +74,14 @@ test('اختفاء قاعدة البيانات وحدها: يعرض الاستر
   page.on('dialog', (d) => d.accept());
   try {
     await openApp(page, t.url);
-    await page.evaluate(() => window.__fb.store.run((b) => b.upsert('person', { id: 'mir', name: 'محفوظ في المرآة' })));
+    await page.evaluate(() => window.__fb.store.run((b) => b.upsert('farm', { id: 'mir', name: 'محفوظ في المرآة' })));
     await page.evaluate(() => window.__fb.mirror.flush());
     await page.evaluate(() => new Promise((r) => { window.__fb.store.close(); const q = indexedDB.deleteDatabase('farms-book'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
     await page.reload();
     await page.waitForSelector('.dialog');
     await page.locator('.dialog').getByRole('button', { name: 'استرجاع' }).click();
     await page.waitForSelector('.tabbar');
-    await go(page, '#/people');
+    await go(page, '#/farms');
     assert.match(await page.locator('#screen').innerText(), /محفوظ في المرآة/);
   } finally {
     await t.close();

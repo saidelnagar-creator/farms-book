@@ -1,25 +1,27 @@
-// المزيد: الإعدادات، القفل، القوائم (بنود المصروف وأنواع البيض)، المجموعات، النسخ، الدليل، عن التطبيق.
+// المزيد: الإعدادات، القفل، القوائم (بنود المصروف وأنواع البيض)، التربية المشتركة، النسخ، الدليل، عن التطبيق.
 import { h } from '../dom.js';
 import { ctx, F } from '../ctx.js';
 import { checkbox, confirmDialog, empty, errorBox, field, kv, list, openSheet, row, sectionTitle, selectInput, textInput, toast, intInput } from '../components.js';
-import { listEntities } from '../../core/engine.js';
+import { entity, listEntities } from '../../core/engine.js';
 import { normalizeDigits } from '../../core/money.js';
 import { APP_VERSION, APP_NAME } from '../../config/version.js';
 import { SCHEMA_VERSION } from '../../core/migrations/index.js';
 import { RULES } from '../../config/rules.js';
-import { MONEY_RULES } from '../../core/modules/money/config.js';
 import { makePinRecord } from '../pin.js';
 import { saveButton } from '../forms-common.js';
+import { batchForm } from '../forms/farm.js';
 
 export function moreScreen() {
   const items = [
-    ['💾 النسخ الاحتياطي', '#/backup', 'تصدير، استيراد، Google Drive'],
-    ['🔔 التذكيرات', '#/reminders', 'مواعيد متكررة وتنبيهات القطاعات'],
-    ['💱 الأسعار', '#/prices', 'الذهب والعملات (لقيمة السلف والأمانات)'],
-    ['📁 المجموعات', '#/groups', 'تنظيم الأشياء معاً'],
+    ['💾 النسخ الاحتياطي وإكسيل', '#/backup', 'Google Drive، تصدير، استيراد، ملف إكسيل'],
+    ['🔔 التذكيرات', '#/reminders', 'الشهور المفتوحة، الآجل المستحق، تذكيرات يدوية'],
+    ['📈 الأسعار', '#/prices', 'البيض والعلف واللحم شهراً بشهر'],
+    ['🌾 العلف والفلوس الجاية', '#/feed', 'كام يوم يكفي وكام محتاج'],
+    ['🔁 التربية المشتركة', '#/batches', 'دورات متربية مع بعض في مكان واحد'],
+    ['🧾 كل الحركات', '#/entries', 'بحث في كل القيود'],
     ['📋 القوائم', '#/lists', 'بنود المصروف وأنواع البيض'],
     ['⚙️ الإعدادات', '#/settings', 'القفل، الأرقام'],
-    ['📖 الدليل', '#/help', 'الاستخدام، التعديل، إضافة قطاعات'],
+    ['📖 الدليل', '#/help', 'إزاي تستخدم التطبيق'],
     ['ℹ️ عن التطبيق', '#/about', `الإصدار ${APP_VERSION}`],
   ];
   return { title: 'المزيد', root: true, body: list(items.map(([t, href, s]) => row({ title: t, subtitle: s, onclick: () => ctx.nav(href) }))) };
@@ -67,11 +69,6 @@ export function settingsScreen() {
     const v = days.int();
     if (Number.isInteger(v)) ctx.store.run((b) => b.dispatch('settings.set', { key: 'backupReminderDays', value: v }));
   });
-  const remind = intInput(String(s['money.remindDays'] ?? MONEY_RULES.remindDays));
-  remind.addEventListener('change', () => {
-    const v = remind.int();
-    if (Number.isInteger(v) && v >= 0 && v <= 60) ctx.store.run((b) => b.dispatch('settings.set', { key: 'money.remindDays', value: v }));
-  });
   return {
     title: 'الإعدادات',
     body: h(
@@ -104,7 +101,6 @@ export function settingsScreen() {
       sectionTitle('العرض'),
       field('شكل الأرقام', digits),
       field('تذكير النسخة الاحتياطية بعد (يوم)', days, '0 = إيقاف التذكير'),
-      field('التذكير بالسداد وأقساط الجمعيات والقبض قبلها بـ (يوم)', remind, 'الافتراضي أسبوع'),
       h('p', { class: 'muted small', text: 'إخفاء الأرصدة: زر العين أعلى أي شاشة يخفي كل الأرقام بضغطة، وزر الضبط بجانبه يخصّص ما يُخفى.' }),
     ),
   };
@@ -138,17 +134,17 @@ function listItemForm(kind, item, { unit = false } = {}) {
 }
 
 export function listsScreen() {
-  const cats = listEntities(ctx.state, 'poultry.category', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
-  const grades = listEntities(ctx.state, 'poultry.grade', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+  const cats = listEntities(ctx.state, 'category', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+  const grades = listEntities(ctx.state, 'grade', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
   return {
     title: 'القوائم',
     body: h(
       'div',
       {},
-      sectionTitle('بنود مصروفات الدواجن', h('button', { class: 'link', text: '+ بند', onclick: () => listItemForm('poultry.category', null, { unit: true }) })),
-      list(cats.map((c) => row({ title: c.name, subtitle: [c.unit ? `بالـ${c.unit}` : '', c.archived ? 'مخفي' : ''].filter(Boolean).join(' · '), onclick: () => listItemForm('poultry.category', c, { unit: true }) }))),
-      sectionTitle('أنواع البيض', h('button', { class: 'link', text: '+ نوع', onclick: () => listItemForm('poultry.grade', null) })),
-      list(grades.map((g) => row({ title: g.name, subtitle: g.archived ? 'مخفي' : '', onclick: () => listItemForm('poultry.grade', g) }))),
+      sectionTitle('بنود المصروفات', h('button', { class: 'link', text: '+ بند', onclick: () => listItemForm('category', null, { unit: true }) })),
+      list(cats.map((c) => row({ title: c.name, subtitle: [c.unit ? `بالـ${c.unit}` : '', c.archived ? 'مخفي' : ''].filter(Boolean).join(' · '), onclick: () => listItemForm('category', c, { unit: true }) }))),
+      sectionTitle('أنواع البيض', h('button', { class: 'link', text: '+ نوع', onclick: () => listItemForm('grade', null) })),
+      list(grades.map((g) => row({ title: g.name, subtitle: g.archived ? 'مخفي' : '', onclick: () => listItemForm('grade', g) }))),
       h('p', { class: 'muted small', text: 'تغيير الاسم يظهر في كل القيود القديمة والجديدة. لا يوجد حذف حتى لا تفقد القيود القديمة معناها؛ استخدم الإخفاء.' }),
     ),
   };
@@ -166,8 +162,22 @@ export function aboutScreen() {
       kv('إصدار هيكل البيانات', String(SCHEMA_VERSION), '', { secret: false }),
       kv('عدد الأحداث في السجل', F.num(s.events.length), '', { secret: false }),
       kv('على هذا الجهاز منذ', s.meta.createdAt ? F.dateTime(s.meta.createdAt) : '—', '', { secret: false }),
-      h('p', { class: 'muted small', text: 'كل البيانات على هذا الجهاز فقط (لا خادم). تحديث التطبيق لا يمس البيانات. السجل لا يُمسح منه شيء: التعديل والإلغاء قيود جديدة.' }),
+      h('p', { class: 'muted small', text: 'كل البيانات على هذا الجهاز فقط (لا خادم)، ونسختها على Google Drive لو فعّلته. تحديث التطبيق لا يمس البيانات. السجل لا يُمسح منه شيء: التعديل والإلغاء قيود جديدة.' }),
     ),
+  };
+}
+// التربية المشتركة.
+export function batchesScreen() {
+  const all = listEntities(ctx.state, 'batch', { archived: true });
+  return {
+    title: 'التربية المشتركة',
+    body: h(
+      'div',
+      {},
+      h('p', { class: 'muted small', text: 'لما تربي طيور أكتر من دورة مع بعض في مكان واحد وبعدين توزعهم: اعمل لكل مجموعة دورات «تربية مشتركة»، وفي نموذج المصروف اختر «تربية مشتركة» فيتقسم المبلغ بعدد طيور كل دورة.' }),
+      all.length ? list(all.map((b) => row({ title: b.name, subtitle: `${b.cycleIds.map((id) => entity(ctx.state, 'cycle', id)?.name || '؟').join(' + ')}${b.archived ? ' · متوقفة' : ''}`, onclick: () => batchForm(b) }))) : empty('لا يوجد'),
+    ),
+    fab: { label: 'تربية مشتركة', onclick: () => batchForm() },
   };
 }
 export { empty };

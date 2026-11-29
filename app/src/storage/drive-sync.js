@@ -3,7 +3,10 @@
 // الإعداد على الجهاز فقط (meta.drive): معرّف العميل، رمز الدخول المؤقت، معرّف الملف — لا يدخل سجل الأحداث ولا النسخ.
 // لا خادم: التفويض بإعادة توجيه إلى Google ثم العودة لرابط التطبيق. رمز الدخول يعيش ساعة؛ عند انتهائه
 // يبقى الرفع معلَّقاً ويظهر زر «تجديد الاتصال» (نقرة واحدة، وبلا شاشة موافقة ما دام الحساب مسجلاً في المتصفح).
-import { DRIVE_FILE_NAME, driveAuthUrl, driveDownload, driveTokenValid, driveUpload, parseAuthFragment } from '../core/drive.js';
+import { DRIVE_FILE_NAME, driveAuthUrl, driveCreateFile, driveDownload, driveTokenValid, driveUpload, parseAuthFragment } from '../core/drive.js';
+import { buildXlsx } from '../core/xlsx.js';
+import { workbookSheets } from '../core/modules/farms/export.js';
+import { todayISO } from '../core/util.js';
 import { encryptBackup } from '../core/crypto-backup.js';
 import { newId } from '../core/util.js';
 
@@ -84,6 +87,7 @@ export async function driveSyncNow(store, { force = false, fetchFn = globalThis.
     const res = await driveUpload({ token: c.token, fileId: c.fileId || null, name: DRIVE_FILE_NAME, content: JSON.stringify(payload), fetchFn });
     await store.setMeta('drive', { ...driveConfig(store), fileId: res.fileId, lastAt: new Date().toISOString(), lastEvents: count, lastError: null });
     await store.markBackedUp(); // نسخة كاملة خارج الجهاز
+    await monthlyExcel(store, { fetchFn }).catch((e) => console.warn('excel upload failed', e));
     return { ok: true };
   } catch (e) {
     const expired = e.status === 401;
@@ -96,6 +100,21 @@ export async function driveSyncNow(store, { force = false, fetchFn = globalThis.
       schedule(store, 1500);
     }
   }
+}
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// نسخة إكسيل شهرية على Drive (ملف جديد كل شهر باسم الشهر): تُرفع مرة واحدة في أول رفع بعد بداية الشهر.
+export async function monthlyExcel(store, { fetchFn = globalThis.fetch, force = false } = {}) {
+  const c = driveConfig(store);
+  if (!c?.clientId || !driveTokenValid(c)) return { ok: false, reason: 'needs-auth' };
+  const today = todayISO();
+  const month = today.slice(0, 7);
+  if (!force && c.excelMonth === month) return { ok: true, skipped: true };
+  const bytes = buildXlsx(workbookSheets(store.state, today));
+  await driveCreateFile({ token: c.token, name: `farms-book-${force ? today : month}.xlsx`, mime: XLSX_MIME, bytes, fetchFn });
+  await store.setMeta('drive', { ...driveConfig(store), excelMonth: month, excelAt: new Date().toISOString() });
+  return { ok: true };
 }
 
 export async function driveFetchBackup(store, { fetchFn = globalThis.fetch } = {}) {

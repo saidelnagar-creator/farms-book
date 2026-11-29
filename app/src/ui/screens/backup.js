@@ -8,7 +8,9 @@ import { canEncrypt, decryptBackup, encryptBackup, isEncryptedBackup } from '../
 import { SCHEMA_VERSION } from '../../core/migrations/index.js';
 import { RULES } from '../../config/rules.js';
 import { readMirror } from '../../storage/mirror.js';
-import { driveConfig, driveConnect, driveDisconnect, driveFetchBackup, driveRedirectUri, driveStatus, driveSyncNow } from '../../storage/drive-sync.js';
+import { XLSX_MIME, driveConfig, driveConnect, driveDisconnect, driveFetchBackup, driveRedirectUri, driveStatus, driveSyncNow, monthlyExcel } from '../../storage/drive-sync.js';
+import { buildXlsx } from '../../core/xlsx.js';
+import { workbookSheets } from '../../core/modules/farms/export.js';
 
 export async function exportBackupNow({ password = null } = {}) {
   const store = ctx.store;
@@ -77,7 +79,7 @@ export function backupScreen() {
   const unsaved = store.unsavedChanges();
   body.append(
     h('div', { class: `banner ${store.backupDue() || !last ? '' : 'info'}` }, h('span', { class: 'grow', text: `${last ? `آخر نسخة احتياطية: ${F.dateTime(last)}` : 'لم تُؤخذ نسخة احتياطية بعد.'}${unsaved ? ` — ${F.num(unsaved)} تغيير غير منسوخ` : ''}` })),
-    h('p', { class: 'muted small', text: 'البيانات محفوظة على هذا الجهاز فقط. الضمان ضد فقد الهاتف أو حذف التطبيق: نسخة خارجه. عند التصدير تظهر قائمة المشاركة: اختر «Drive» لحفظها في Google Drive أو «حفظ في الملفات».' }),
+    h('p', { class: 'muted small', text: 'البيانات محفوظة على هذا الجهاز. الضمان ضد فقد الهاتف أو حذف التطبيق: النسخ التلقائي على Google Drive (تحت)، أو تصدير نسخة يدوياً واختيار «Drive» أو «حفظ في الملفات».' }),
     h('button', { class: 'btn primary block', text: 'تصدير نسخة احتياطية', onclick: () => exportBackupNow() }),
     h('div', { style: { height: '10px' } }),
   );
@@ -93,7 +95,7 @@ export function backupScreen() {
       }),
       h('div', { style: { height: '10px' } }),
     );
-  body.append(driveSection());
+  body.append(driveSection(), excelSection());
   const file = h('input', { type: 'file', style: { display: 'none' }, id: 'import-file', accept: '.json,application/json' });
   file.addEventListener('change', async () => {
     const f = file.files[0];
@@ -172,6 +174,48 @@ export function backupScreen() {
     );
   });
   return { title: 'النسخ الاحتياطي', body };
+}
+
+// ---------- ملف إكسيل (يُقرأ بدون التطبيق) ----------
+export async function exportExcelNow() {
+  try {
+    const bytes = buildXlsx(workbookSheets(ctx.state, ctx.today()));
+    await saveFile(`farms-book-${ctx.today()}.xlsx`, new Blob([bytes], { type: XLSX_MIME }), XLSX_MIME);
+    toast('تم تجهيز ملف الإكسيل');
+  } catch (e) {
+    toast('تعذّر التصدير: ' + e.message, 'bad');
+  }
+}
+
+function excelSection() {
+  const c = driveConfig(ctx.store) || {};
+  return h(
+    'div',
+    {},
+    sectionTitle('ملف إكسيل'),
+    h('p', { class: 'muted small', text: 'كل الحسابات في ملف إكسيل يتفتح من غير التطبيق: الملخص، الدورات، الشركاء وأرصدتهم، الآجل، الشهور، وكل الحركات. لو Drive متوصل بيترفع ملف جديد أول كل شهر لوحده.' }),
+    c.excelAt ? kv('آخر إكسيل على Drive', F.dateTime(c.excelAt), '', { secret: false }) : null,
+    h(
+      'div',
+      { class: 'btn-row' },
+      h('button', { class: 'btn primary', text: 'تصدير إكسيل', onclick: () => exportExcelNow() }),
+      c.clientId && c.auto
+        ? h('button', {
+            class: 'btn',
+            text: 'رفع إكسيل على Drive الآن',
+            onclick: async () => {
+              try {
+                const r = await monthlyExcel(ctx.store, { force: true });
+                toast(r.ok ? 'تم رفع الإكسيل على Drive' : 'جدّد الاتصال بـ Drive أولاً', r.ok ? '' : 'bad');
+              } catch (e) {
+                toast(e.message, 'bad');
+              }
+              ctx.refresh();
+            },
+          })
+        : null,
+    ),
+  );
 }
 
 // ---------- النسخ التلقائي على Google Drive ----------
@@ -304,4 +348,3 @@ function importPreview(parsed) {
   });
 }
 
-// ---------- الإقفال السنوي ----------
