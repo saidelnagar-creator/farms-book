@@ -18,7 +18,7 @@ export function moreScreen() {
     ['📈 الأسعار', '#/prices', 'البيض والعلف واللحم شهراً بشهر'],
     ['🌾 العلف والفلوس الجاية', '#/feed', 'كام يوم يكفي وكام محتاج'],
     ['🔁 التربية المشتركة', '#/batches', 'دورات متربية مع بعض في مكان واحد'],
-    ['🧾 كل الحركات', '#/entries', 'بحث في كل القيود'],
+    ['🧾 كل الحركات', '#/entries', 'بحث وفلترة: البند، التاجر، الدورة، الفترة'],
     ['📋 القوائم', '#/lists', 'بنود المصروف وأنواع البيض'],
     ['⚙️ الإعدادات', '#/settings', 'القفل، الأرقام'],
     ['📖 الدليل', '#/help', 'إزاي تستخدم التطبيق'],
@@ -136,6 +136,7 @@ function listItemForm(kind, item, { unit = false } = {}) {
 export function listsScreen() {
   const cats = listEntities(ctx.state, 'category', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
   const grades = listEntities(ctx.state, 'grade', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+  const feedTypes = listEntities(ctx.state, 'feedType', { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
   return {
     title: 'القوائم',
     body: h(
@@ -145,6 +146,8 @@ export function listsScreen() {
       list(cats.map((c) => row({ title: c.name, subtitle: [c.unit ? `بالـ${c.unit}` : '', c.archived ? 'مخفي' : ''].filter(Boolean).join(' · '), onclick: () => listItemForm('category', c, { unit: true }) }))),
       sectionTitle('أنواع البيض', h('button', { class: 'link', text: '+ نوع', onclick: () => listItemForm('grade', null) })),
       list(grades.map((g) => row({ title: g.name, subtitle: g.archived ? 'مخفي' : '', onclick: () => listItemForm('grade', g) }))),
+      sectionTitle('أنواع العلف', h('button', { class: 'link', text: '+ نوع', onclick: () => listItemForm('feedType', null) })),
+      list(feedTypes.map((t) => row({ title: t.name, subtitle: t.archived ? 'مخفي' : '', onclick: () => listItemForm('feedType', t) }))),
       h('p', { class: 'muted small', text: 'تغيير الاسم يظهر في كل القيود القديمة والجديدة. لا يوجد حذف حتى لا تفقد القيود القديمة معناها؛ استخدم الإخفاء.' }),
     ),
   };

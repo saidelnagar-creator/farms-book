@@ -4,7 +4,7 @@
 import { RULES } from '../config/rules.js';
 import { DB_NAME } from '../config/version.js';
 import { Book, seedEvents } from '../core/book.js';
-import { exportDoc, mergeEvents, parseBackup } from '../core/backup.js';
+import { exportDoc, exportText, mergeEvents, parseBackup } from '../core/backup.js';
 import { MIGRATIONS, SCHEMA_VERSION, migrateDoc } from '../core/migrations/index.js';
 import { newId } from '../core/util.js';
 import { openDB, reqP, tx } from './idb.js';
@@ -68,7 +68,20 @@ export class Store {
       store.migrationInfo = { from, to: schemaVersion, applied: migrated.applied, snapshotId: snapId };
     }
     store.book = new Book(events);
+    if (!store.isFresh) await store._addMissingSeeds();
     return store;
+  }
+
+  // القوائم الافتراضية الجديدة (مثل أنواع العلف) توصل للأجهزة المثبَّت عليها التطبيق من قبل: تُضاف فقط لو
+  // معرّفها غير موجود، فلا تمس أي اسم عدّله المستخدم أو بند أخفاه.
+  async _addMissingSeeds() {
+    const have = new Set(this.book.events.map((ev) => ev.id));
+    const missing = seedEvents().filter((ev) => !have.has(ev.id) && !this.state.entities.get(ev.data.kind)?.has(ev.data.item.id));
+    if (!missing.length) return 0;
+    const trial = new Book([...this.book.events, ...missing]);
+    await this._append(missing, this.book.events.length);
+    this.book = trial;
+    return missing.length;
   }
 
   subscribe(fn) {
@@ -167,7 +180,12 @@ export class Store {
 
   // ----- التصدير والاستيراد -----
   exportDoc(note = '') {
-    return exportDoc(this.book.events, { now: this.now(), deviceId: this.meta.deviceId, note });
+    return exportDoc(this.book.events, { state: this.state, now: this.now(), deviceId: this.meta.deviceId, note });
+  }
+
+  // النسخة كنص جاهز للحفظ أو الرفع (أسرع ولا تجمّد الواجهة): { text, exportedAt, counts, checksum }
+  exportText(note = '') {
+    return exportText(this.book.events, { state: this.state, now: this.now(), deviceId: this.meta.deviceId, note });
   }
 
   async markBackedUp() {

@@ -5,7 +5,8 @@ import { checkbox, chips, confirmDialog, dateInput, errorBox, field, intInput, m
 import { commitEntry, saveButton } from '../forms-common.js';
 import { entity, isClosed, listEntities } from '../../core/engine.js';
 import { BREEDS, CYCLE_KINDS, CYCLE_STATUS } from '../../core/modules/farms/config.js';
-import { scopeOf } from '../../core/modules/farms/calc.js';
+import { farmData, scopeOf } from '../../core/modules/farms/calc.js';
+import { KEY_PREFIX } from '../../config/version.js';
 import { ME } from '../../core/modules/common.js';
 import { activeCycles, clean, cycleById, cycleLabel, cyclePick, need } from './widgets.js';
 import { sharesForm } from './partners.js';
@@ -148,43 +149,138 @@ export function batchForm(batch = null) {
 }
 
 // ---------- التسجيل اليومي: كل الدورات الشغالة في شاشة واحدة ----------
+const GRADES_PREF = `${KEY_PREFIX}:daily-grades`; // تفضيل الواجهة: الإنتاج بأنواع البيض أو إجمالي
+const gradesPref = () => {
+  try {
+    return localStorage.getItem(GRADES_PREF) === '1';
+  } catch {
+    return false;
+  }
+};
+const setGradesPref = (on) => {
+  try {
+    localStorage.setItem(GRADES_PREF, on ? '1' : '0');
+  } catch {
+    /* غير متاح */
+  }
+};
+const eggGrades = () => listEntities(ctx.state, 'grade').sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+const feedTypeList = () => listEntities(ctx.state, 'feedType').sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+
+// نوع العلف المقترح لدورة: آخر نوع اتسجل استهلاكه، وإلا آخر نوع اتشرى ليها.
+function cycleFeedType(cycleId) {
+  const C = farmData(ctx.state, ctx.today()).cycles.get(cycleId);
+  if (!C) return '';
+  for (let i = C.logs.length - 1; i >= 0; i--) if (C.logs[i].feedType) return C.logs[i].feedType;
+  for (let i = C.feedBuys.length - 1; i >= 0; i--) if (C.feedBuys[i].feedType) return C.feedBuys[i].feedType;
+  return '';
+}
+
+function feedTypeButton(value) {
+  const list = feedTypeList();
+  if (!list.length) return null;
+  return pickButton([{ value: '', label: 'غير محدد' }, ...list.map((t) => ({ value: t.id, label: t.name }))], value || '', { title: 'نوع العلف', label: 'نوع العلف' });
+}
+
+// الإنتاج: إجمالي بالأطباق، أو لكل نوع بيض (والإجمالي = مجموعها). read() ⇒ { trays, grades? } أو يرمي.
+function productionInputs({ trays = null, grades = null, byGrade = false } = {}) {
+  const total = qtyInput(trays);
+  const list = eggGrades();
+  const per = new Map(list.map((g) => [g.id, qtyInput(grades?.[g.id] ?? null)]));
+  const sumHint = h('div', { class: 'hint' });
+  const showSum = () => {
+    let t = 0;
+    for (const inp of per.values()) t += inp.units() || 0;
+    sumHint.textContent = t ? `الإجمالي ${F.qty(t)} طبق` : '';
+  };
+  for (const inp of per.values()) inp.addEventListener('input', showSum);
+  showSum();
+  const el = byGrade && list.length ? h('div', {}, h('div', { class: 'grid3' }, list.map((g) => field(`${g.name} (طبق)`, per.get(g.id)))), sumHint) : field('الإنتاج (طبق)', total);
+  return {
+    el,
+    read(name) {
+      if (!byGrade || !list.length) {
+        const t = total.units();
+        need(t === null || t >= 0, `رقم غير صالح في ${name}`);
+        return { trays: t || undefined };
+      }
+      const g = {};
+      let t = 0;
+      for (const [id, inp] of per) {
+        const q = inp.units();
+        need(q === null || q >= 0, `رقم غير صالح في ${name}`);
+        if (q) {
+          g[id] = q;
+          t += q;
+        }
+      }
+      return t ? { trays: t, grades: g } : {};
+    },
+  };
+}
+
 export function dailyForm({ cycleId = null } = {}) {
-  openSheet('تسجيل الإنتاج والنافق', (body, close) => {
+  openSheet('اليومية: الإنتاج والنافق والعلف', (body, close) => {
     const err = errorBox();
     const date = dateInput();
     let days = 1;
+    let byGrade = gradesPref();
     const unit = entity(ctx.state, 'category', 'feed')?.unit || '';
     const list = activeCycles().filter((c) => !cycleId || c.id === cycleId);
-    const rows = list.map((c) => {
-      const broiler = c.kind === 'broiler';
-      const r = { c, trays: qtyInput(null), deaths: intInput(''), feed: qtyInput(null), weight: intInput('') };
-      r.el = h(
-        'div',
-        { class: 'line' },
-        h('div', { class: 'title', text: cycleLabel(c) }),
-        h('div', { class: 'grid3' }, broiler ? field('متوسط الوزن (جم)', r.weight) : field('الإنتاج (طبق)', r.trays), field('النافق', r.deaths), field(`العلف المستهلك${unit ? ` (${unit})` : ''}`, r.feed)),
-      );
-      return r;
-    });
+    const linesBox = h('div', {});
+    let rows = [];
+    // القيم المكتوبة تفضل لو اتغيرت طريقة الإنتاج.
+    const draw = () => {
+      const keep = new Map(rows.map((r) => [r.c.id, r]));
+      rows = list.map((c) => {
+        const broiler = c.kind === 'broiler';
+        const old = keep.get(c.id);
+        const r = { c, broiler, deaths: old?.deaths || intInput(''), culls: old?.culls || intInput(''), feed: old?.feed || qtyInput(null), weight: old?.weight || intInput(''), feedType: old?.feedType || feedTypeButton(cycleFeedType(c.id)) };
+        r.prod = broiler ? null : productionInputs({ byGrade });
+        r.el = h(
+          'div',
+          { class: 'line daily' },
+          h('div', { class: 'title', text: cycleLabel(c) }),
+          broiler ? h('div', { class: 'grid3' }, field('متوسط الوزن (جم)', r.weight), field('النافق', r.deaths), field('الفرز', r.culls)) : h('div', {}, r.prod.el, h('div', { class: 'grid2' }, field('النافق', r.deaths), field('الفرز', r.culls))),
+          h('div', { class: 'grid2' }, field(`العلف المستهلك${unit ? ` (${unit})` : ''}`, r.feed), r.feedType ? field('نوع العلف', r.feedType) : h('div', {})),
+        );
+        return r;
+      });
+      clear(linesBox);
+      linesBox.append(rows.length ? h('div', { class: 'lines' }, rows.map((r) => r.el)) : h('div', { class: 'empty', text: 'لا توجد دورات شغالة' }));
+    };
+    draw();
+    const hasLayers = list.some((c) => c.kind !== 'broiler');
     body.append(
       err,
       field('التاريخ', date),
       field('التسجيل ده يغطي', chips([{ value: 1, label: 'يوم واحد' }, { value: 7, label: 'أسبوع (7 أيام)' }], days, (v) => (days = v)), 'لو أسبوع: اكتب إجمالي الأسبوع والتاريخ = آخر يوم فيه'),
-      rows.length ? h('div', { class: 'lines' }, rows.map((r) => r.el)) : h('div', { class: 'empty', text: 'لا توجد دورات شغالة' }),
-      h('p', { class: 'muted small', text: 'سيب الخانة فاضية لو مش عارف. العلف المستهلك اختياري (يحسّن تقدير «العلف يكفي كام يوم»).' }),
+      hasLayers && eggGrades().length
+        ? field(
+            'الإنتاج',
+            chips([{ value: false, label: 'إجمالي الأطباق' }, { value: true, label: 'بأنواع البيض' }], byGrade, (v) => {
+              byGrade = v;
+              setGradesPref(v);
+              draw();
+            }),
+          )
+        : null,
+      linesBox,
+      h('p', { class: 'muted small', text: 'سيب الخانة فاضية لو مش عارف. الفرز = طيور اتشالت من العنبر (بتتخصم من العدد زي النافق؛ ولما تبيعها علّم «فرزة» في البيع). العلف المستهلك اختياري (يحسّن تقدير «العلف يكفي كام يوم» ويبين استهلاك كل نوع).' }),
       saveButton(
         'حفظ',
         async () => {
           const out = [];
           for (const r of rows) {
-            const t = r.trays.units();
+            const p = r.prod ? r.prod.read(r.c.name) : {};
             const d = r.deaths.int();
+            const cu = r.culls.int();
             const f = r.feed.units();
             const w = r.weight.int();
-            need([d, w].every((x) => x === null || (!Number.isNaN(x) && x >= 0)), `رقم غير صالح في ${r.c.name}`);
-            need([t, f].every((x) => x === null || x >= 0), `رقم غير صالح في ${r.c.name}`);
-            if (!t && !d && !f && !w) continue;
-            out.push(clean({ kind: 'log', cycleId: r.c.id, date: date.value, days: days > 1 ? days : undefined, trays: t || undefined, deaths: d || undefined, feed: f || undefined, weight: w || undefined }));
+            need([d, cu, w].every((x) => x === null || (!Number.isNaN(x) && x >= 0)), `رقم غير صالح في ${r.c.name}`);
+            need(f === null || f >= 0, `رقم غير صالح في ${r.c.name}`);
+            if (!p.trays && !d && !cu && !f && !w) continue;
+            out.push(clean({ kind: 'log', cycleId: r.c.id, date: date.value, days: days > 1 ? days : undefined, ...p, deaths: d || undefined, culls: cu || undefined, feed: f || undefined, feedType: f && r.feedType?.value ? r.feedType.value : undefined, weight: (r.broiler && w) || undefined }));
           }
           need(out.length, 'اكتب رقم واحد على الأقل');
           await ctx.store.run((b) => b.addEntries(out));
@@ -203,21 +299,26 @@ export function logForm(old) {
     const err = errorBox();
     const date = dateInput(old.date);
     const days = intInput(old.days || 1);
-    const trays = qtyInput(old.trays ?? null);
+    const prod = productionInputs({ trays: old.trays ?? null, grades: old.grades, byGrade: !!old.grades });
     const deaths = intInput(old.deaths ?? '');
+    const culls = intInput(old.culls ?? '');
     const feed = qtyInput(old.feed ?? null);
+    const feedType = feedTypeButton(old.feedType || (old.feed ? '' : cycleFeedType(old.cycleId)));
     const weight = intInput(old.weight ?? '');
     const note = textArea(old.note || '');
     body.append(
       err,
       h('div', { class: 'grid2' }, field('التاريخ', date), field('عدد الأيام', days)),
-      h('div', { class: 'grid2' }, field('الإنتاج (طبق)', trays), field('النافق', deaths)),
-      h('div', { class: 'grid2' }, field('العلف المستهلك', feed), field('متوسط الوزن (جم)', weight)),
+      prod.el,
+      h('div', { class: 'grid2' }, field('النافق', deaths), field('الفرز', culls)),
+      h('div', { class: 'grid2' }, field('العلف المستهلك', feed), feedType ? field('نوع العلف', feedType) : h('div', {})),
+      field('متوسط الوزن (جم)', weight),
       field('ملاحظة', note),
       saveButton(
         'حفظ',
         async () => {
-          await commitEntry(clean({ kind: 'log', cycleId: old.cycleId, date: date.value, days: days.int() > 1 ? days.int() : undefined, trays: trays.units() || undefined, deaths: deaths.int() || undefined, feed: feed.units() || undefined, weight: weight.int() || undefined, note: note.value.trim() }), old);
+          const f = feed.units();
+          await commitEntry(clean({ kind: 'log', cycleId: old.cycleId, date: date.value, days: days.int() > 1 ? days.int() : undefined, ...prod.read('التسجيل'), deaths: deaths.int() || undefined, culls: culls.int() || undefined, feed: f || undefined, feedType: f && feedType?.value ? feedType.value : undefined, weight: weight.int() || undefined, note: note.value.trim() }), old);
           toast('تم الحفظ');
           close();
         },

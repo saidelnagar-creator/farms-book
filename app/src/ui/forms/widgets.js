@@ -44,9 +44,11 @@ export function personPick(value, { ids = null, placeholder = 'اختر…', all
   const wrap = h('div', { class: 'picker' });
   let btn;
   const build = (v) => {
+    // الموردين/التجار (حسب tag) أولاً في نماذج الشراء والبيع.
     const opts = people()
       .filter((p) => (!ids || ids.includes(p.id)) && !exclude.includes(p.id))
-      .map((p) => ({ value: p.id, label: p.name, hint: p.phone || '' }));
+      .sort((a, b) => (tag ? (b[tag] ? 1 : 0) - (a[tag] ? 1 : 0) : 0))
+      .map((p) => ({ value: p.id, label: p.name, hint: [tag && p[tag] ? (tag === 'supplier' ? 'مورد' : 'تاجر') : '', p.phone || ''].filter(Boolean).join(' · ') }));
     const all = [{ value: '', label: placeholder }, ...opts];
     const next = pickButton(all, v || '', { title: label, label, onChange: (x) => onChange?.(x) });
     if (btn) btn.replaceWith(next);
@@ -175,17 +177,21 @@ export function qpa({ qty = null, price = null, amount = null, qtyLabel = 'ال�
 
 // طريقة الدفع: كاش / آجل / جزء كاش والباقي آجل — مع المورد/التاجر وميعاد الاستحقاق.
 export function payMethod({ partyId = null, paid = null, due = null, amount = 0 } = {}, { who = 'المورد', tag = 'supplier' } = {}) {
-  let mode = !partyId ? 'cash' : paid === 0 || paid === null ? 'credit' : paid >= amount ? 'cashParty' : 'part';
+  // كاش (مع اسم المورد/التاجر اختيارياً للمتابعة والتقارير)، أو آجل، أو جزء كاش والباقي آجل.
+  let mode = !partyId || (paid !== null && paid >= amount) ? 'cash' : paid === 0 || paid === null ? 'credit' : 'part';
   const party = personPick(partyId || '', { label: who, placeholder: `اختر ${who}`, tag });
   const paidIn = moneyInput(paid && mode === 'part' ? paid : null);
   const dueIn = h('input', { type: 'date', value: due || '' });
   const box = h('div', {});
   const draw = () => {
     clear(box);
-    if (mode === 'cash') return;
+    if (mode === 'cash') {
+      box.append(field(`${who} (اختياري)`, party, 'لمتابعة الكميات والأسعار مع كل طرف'));
+      return;
+    }
     box.append(field(who, party));
     if (mode === 'part') box.append(field('المدفوع كاش وقتها', paidIn, 'والباقي آجل'));
-    if (mode !== 'cashParty') box.append(field('ميعاد الاستحقاق (اختياري)', dueIn, 'للتذكير قبل الميعاد'));
+    box.append(field('ميعاد الاستحقاق (اختياري)', dueIn, 'للتذكير قبل الميعاد'));
   };
   const modes = chips(
     [
@@ -193,7 +199,7 @@ export function payMethod({ partyId = null, paid = null, due = null, amount = 0 
       { value: 'credit', label: 'آجل' },
       { value: 'part', label: 'جزء كاش' },
     ],
-    mode === 'cashParty' ? 'cash' : mode,
+    mode,
     (v) => {
       mode = v;
       draw();
@@ -203,8 +209,7 @@ export function payMethod({ partyId = null, paid = null, due = null, amount = 0 
   return {
     el: h('div', { class: 'field' }, h('label', { text: 'الدفع' }), modes, box),
     read(total) {
-      if (mode === 'cash') return {};
-      if (mode === 'cashParty') return party.value ? { partyId: party.value, paid: total } : {};
+      if (mode === 'cash') return party.value ? { partyId: party.value, paid: total } : {};
       need(party.value, `اختر ${who}`);
       let p = 0;
       if (mode === 'part') {

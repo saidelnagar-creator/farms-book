@@ -9,10 +9,11 @@ const CANARY_KEY = `${KEY_PREFIX}:canary`;
 
 export const mirrorSupported = () => typeof caches !== 'undefined';
 
+// doc: مستند النسخة أو نصه الجاهز.
 export async function writeMirror(doc) {
   if (!mirrorSupported()) return false;
   const cache = await caches.open(MIRROR_CACHE);
-  await cache.put(MIRROR_KEY, new Response(JSON.stringify(doc), { headers: { 'Content-Type': 'application/json' } }));
+  await cache.put(MIRROR_KEY, new Response(typeof doc === 'string' ? doc : JSON.stringify(doc), { headers: { 'Content-Type': 'application/json' } }));
   return true;
 }
 
@@ -54,7 +55,7 @@ export function startMirror(store, { delay = 2500 } = {}) {
     if (!dirty) return;
     dirty = false;
     try {
-      await writeMirror(store.exportDoc('mirror'));
+      await writeMirror((await store.exportText('mirror')).text);
     } catch (e) {
       console.warn('mirror write failed', e);
     }

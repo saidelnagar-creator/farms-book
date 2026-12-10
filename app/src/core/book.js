@@ -52,8 +52,9 @@ export class Book {
   }
 
   // ----- اختصارات -----
+  // حقل قيمته undefined (مسح ملاحظة، إلغاء إخفاء) يُحفظ null: undefined يضيع في النسخة الاحتياطية (JSON) فيرجع القديم بعد الاسترجاع.
   upsert(kind, item, opts) {
-    const it = { ...item, id: item.id || newId(kind.split('.').pop().slice(0, 3) + '_') };
+    const it = Object.fromEntries(Object.entries({ ...item, id: item.id || newId(kind.split('.').pop().slice(0, 3) + '_') }).map(([k, v]) => [k, v === undefined ? null : v]));
     this.dispatch('entity.upsert', { kind, item: it }, opts);
     return it;
   }

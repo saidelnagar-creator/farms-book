@@ -12,6 +12,13 @@ import { allocEditor, clean, monthField, need, payMethod, personPick, qpa } from
 
 const cats = () => listEntities(ctx.state, 'category').sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
 const grades = () => listEntities(ctx.state, 'grade').sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+export const feedTypes = () => listEntities(ctx.state, 'feedType').sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+// آخر نوع علف اتشرى (اقتراح للفاتورة الجديدة).
+function lastFeedType() {
+  let last = null;
+  for (const e of ctx.state.entries) if (!e.voided && e.kind === 'expense' && e.feedType && (!last || e.date >= last.date)) last = e;
+  return last?.feedType || '';
+}
 
 // القيد المقسوم على كذا دورة لازم كل سطر فيه كميته: لو التقسيم بالمبلغ، الكمية تتقسم بنسبة المبالغ.
 function fillAllocKeys(entry, keys) {
@@ -33,16 +40,17 @@ async function finish(entry, old, close, msg) {
 // مراجعة سعر الوحدة وقت الشراء: مقارنة بمتوسط آخر شهور وآخر مرة (للمراجعة فقط، لا تمنع الحفظ).
 function priceReview(old) {
   const el = h('div', { class: 'price-review', role: 'status', style: { display: 'none' } });
-  el.update = ({ category, unitPrice, date }) => {
+  el.update = ({ category, unitPrice, date, feedType = null }) => {
     clear(el);
     const cat = entity(ctx.state, 'category', category);
     if (!cat?.unit || !unitPrice || !date) return (el.style.display = 'none');
-    const st = unitPriceStats(ctx.state, category, date, { excludeId: old?.id });
+    const st = unitPriceStats(ctx.state, category, date, { excludeId: old?.id, feedType: feedType || null });
+    const typeName = feedType ? entity(ctx.state, 'feedType', feedType)?.name : '';
     const ref = st.avg ?? st.last?.price ?? null;
     const chk = priceCheck(unitPrice, ref);
     const pct = (x) => `${x > 0 ? '+' : ''}${F.num(Math.round(x * 1000) / 10)}%`;
     el.className = `price-review ${chk?.warn ? 'warn' : ''}`;
-    el.append(h('div', { class: 'big', text: `سعر ال${cat.unit}: ${F.egp(unitPrice)}` }));
+    el.append(h('div', { class: 'big', text: `سعر ال${cat.unit}${typeName ? ` (${typeName})` : ''}: ${F.egp(unitPrice)}` }));
     if (st.avg !== null) el.append(h('div', { text: `متوسط آخر ${F.num(st.months)} شهور: ${F.egp(st.avg)}${chk && st.avg === ref ? ` (${pct(chk.diff)})` : ''}` }));
     if (st.last) el.append(h('div', { text: `آخر مرة (${F.date(st.last.date)}): ${F.egp(st.last.price)}` }));
     if (chk?.warn) el.append(h('div', { class: 'warn-line', text: `⚠️ الفرق أكبر من ${F.num(PRICE_CHECK.warnPct)}% — راجع الكمية والإجمالي` }));
@@ -58,6 +66,11 @@ export function expenseForm({ cycleId = null, old = null, category = null } = {}
     const date = dateInput(old?.date);
     let cat = old?.category || category || 'feed';
     const catBtn = pickButton(cats().map((c) => ({ value: c.id, label: c.name, hint: c.unit ? `بالـ${c.unit}` : '' })), cat, { title: 'بند المصروف', label: 'البند', onChange: (v) => ((cat = v), drawQ()) });
+    // نوع العلف (لبند العلف): كل نوع بسعره في المراجعة والتقارير.
+    let feedType = old ? old.feedType || '' : lastFeedType();
+    const ftList = feedTypes();
+    const ftBtn = pickButton([{ value: '', label: 'غير محدد' }, ...ftList.map((t) => ({ value: t.id, label: t.name }))], feedType, { title: 'نوع العلف', label: 'نوع العلف', onChange: (v) => ((feedType = v), onChange()) });
+    const ftField = field('نوع العلف', ftBtn);
     const qBox = h('div', {});
     const review = priceReview(old);
     let money;
@@ -65,10 +78,11 @@ export function expenseForm({ cycleId = null, old = null, category = null } = {}
     const allocBox = h('div', {});
     const onChange = () => {
       alloc?.refresh();
-      review.update({ category: cat, unitPrice: money?.unitPrice(), date: date.value });
+      review.update({ category: cat, unitPrice: money?.unitPrice(), date: date.value, feedType: cat === 'feed' ? feedType : null });
     };
     const drawQ = () => {
       const unit = entity(ctx.state, 'category', cat)?.unit || '';
+      ftField.style.display = cat === 'feed' && ftList.length ? '' : 'none';
       const keep = money ? money.amount() : old?.amount ?? null;
       money = qpa({ qty: old?.qty ?? null, price: old?.price ?? null, amount: keep, qtyLabel: unit ? `الكمية (${unit})` : 'الكمية', priceLabel: unit ? `سعر ال${unit}` : 'سعر الوحدة', showQty: !!unit, onChange });
       clear(qBox);
@@ -88,6 +102,7 @@ export function expenseForm({ cycleId = null, old = null, category = null } = {}
       err,
       field('التاريخ', date),
       field('البند', catBtn),
+      ftField,
       qBox,
       allocBox,
       pay.el,
@@ -102,7 +117,7 @@ export function expenseForm({ cycleId = null, old = null, category = null } = {}
             if (m.qty) need(qty === m.qty, 'مجموع الكميات على الدورات لا يساوي الكمية');
             else m.qty = qty;
           }
-          const entry = fillAllocKeys(clean({ kind: 'expense', date: date.value, month: month.read(), category: cat, ...m, allocs, ...pay.read(m.amount), capital: capital.input.checked || undefined, note: note.value.trim() }), ['qty']);
+          const entry = fillAllocKeys(clean({ kind: 'expense', date: date.value, month: month.read(), category: cat, feedType: cat === 'feed' && feedType ? feedType : undefined, ...m, allocs, ...pay.read(m.amount), capital: capital.input.checked || undefined, note: note.value.trim() }), ['qty']);
           await finish(entry, old, close, 'تم حفظ المصروف');
         },
         err,
@@ -123,7 +138,12 @@ export function saleForm({ cycleId = null, old = null, product = null } = {}) {
     const allocBox = h('div', {});
     let money;
     let alloc;
-    const count = qtyInput(old?.product === 'birds' ? old.qty : null);
+    // الطيور: بالكيلو (الوزن × سعر الكيلو، والعدد للمعرفة) أو بالعدد (العدد × سعر الطائر، والوزن اختياري).
+    const oldB = old?.product === 'birds' ? old : null;
+    let per = oldB?.per === 'head' ? 'head' : 'kg';
+    const count = qtyInput(oldB && per === 'kg' ? oldB.qty : null);
+    const weightIn = qtyInput(oldB && per === 'head' ? oldB.weight : null);
+    const culled = checkbox('فرزة متسجلة في اليومية (العدد اتخصم قبل كده، فمتتخصمش تاني)', !!oldB?.culled);
     const drawProduct = () => {
       clear(box);
       const keepAmount = money ? money.amount() : old?.amount ?? null;
@@ -131,13 +151,18 @@ export function saleForm({ cycleId = null, old = null, product = null } = {}) {
         box.append(field('نوع البيض', pickButton(gList.map((g) => ({ value: g.id, label: g.name })), grade, { title: 'نوع البيض', onChange: (v) => (grade = v) })));
         money = qpa({ qty: old?.product === 'eggs' ? old.qty : null, price: old?.product === 'eggs' ? old.price : null, amount: keepAmount, qtyLabel: 'عدد الأطباق', priceLabel: 'سعر الطبق', exactPrice: true, onChange: () => alloc?.refresh() });
       } else if (prod === 'birds') {
-        box.append(field('عدد الطيور', count));
-        money = qpa({ qty: old?.product === 'birds' ? old.weight : null, price: old?.product === 'birds' ? old.price : null, amount: keepAmount, qtyLabel: 'الوزن (كجم)', priceLabel: 'سعر الكيلو', onChange: () => alloc?.refresh() });
+        const same = oldB && (oldB.per === 'head' ? 'head' : 'kg') === per;
+        box.append(field('طريقة البيع', chips([{ value: 'kg', label: 'بالكيلو' }, { value: 'head', label: 'بالعدد (سعر الطائر)' }], per, (v) => ((per = v), drawProduct()))));
+        if (per === 'kg') {
+          box.append(field('عدد الطيور', count));
+          money = qpa({ qty: same ? oldB.weight : null, price: same ? oldB.price : null, amount: keepAmount, qtyLabel: 'الوزن (كجم)', priceLabel: 'سعر الكيلو', onChange: () => alloc?.refresh() });
+        } else money = qpa({ qty: same ? oldB.qty : null, price: same ? oldB.price : null, amount: keepAmount, qtyLabel: 'عدد الطيور', priceLabel: 'سعر الطائر', onChange: () => alloc?.refresh() });
       } else {
         const unit = PRODUCTS[prod].unit;
         money = qpa({ qty: old?.product === prod ? old.qty : null, price: old?.product === prod ? old.price : null, amount: keepAmount, qtyLabel: unit ? `العدد (${unit})` : 'العدد', priceLabel: PRODUCTS[prod].priceLabel, showQty: !!unit, onChange: () => alloc?.refresh() });
       }
       box.append(...money.els);
+      if (prod === 'birds') box.append(per === 'head' ? field('الوزن الإجمالي (كجم، اختياري)', weightIn) : null, culled);
       const withQty = prod === 'eggs' || (prod !== 'birds' && !!PRODUCTS[prod].unit);
       alloc = allocEditor({ initial: old?.allocs, cycleId, withQty, qtyLabel: prod === 'eggs' ? 'أطباق' : 'العدد', date: () => date.value, total: () => money.amount(), totalQty: () => (withQty ? money.qtyUnits() : null) });
       clear(allocBox);
@@ -173,10 +198,20 @@ export function saleForm({ cycleId = null, old = null, product = null } = {}) {
           let extra = {};
           if (prod === 'eggs') extra = { grade };
           if (prod === 'birds') {
-            const n = count.units();
-            need(count.value.trim() === '' || n !== null, 'عدد الطيور غير صالح');
-            extra = { weight: m.qty, qty: n || undefined };
-            delete m.qty;
+            if (per === 'kg') {
+              const n = count.units();
+              need(count.value.trim() === '' || n !== null, 'عدد الطيور غير صالح');
+              extra = { weight: m.qty, qty: n || undefined };
+              delete m.qty;
+            } else {
+              const w = weightIn.units();
+              need(weightIn.value.trim() === '' || w !== null, 'الوزن غير صالح');
+              extra = { per: 'head', weight: w || undefined };
+            }
+            if (culled.input.checked) {
+              need((extra.qty ?? m.qty) > 0, 'اكتب عدد طيور الفرزة');
+              extra.culled = true;
+            }
           }
           const { allocs, qty } = alloc.read();
           if (qty) {

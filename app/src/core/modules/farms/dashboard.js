@@ -1,7 +1,7 @@
 // الشاشة المجمّعة للمدير: السيولة (معاه وليه وعليه)، العلف والفلوس الجاية، مقارنة الدورات، وتنبيهات القرار.
 // كل الأرقام مشتقة من farmData — لا يُخزَّن أي رصيد.
 import { entity } from '../../engine.js';
-import { QTY, lineAmount } from '../../money.js';
+import { QTY, lineAmount, mulDiv } from '../../money.js';
 import { addDays, addMonths, cmp, todayISO, ymOf } from '../../util.js';
 import { ME } from '../common.js';
 import { DECISION_RULES, PRICE_CHECK } from './config.js';
@@ -178,11 +178,18 @@ export function priceHistory(state, months = 6, today = todayISO()) {
     const meat = salePriceAvg(state, 'birds', from, to);
     let fq = 0;
     let fa = 0;
+    const types = {}; // نوع العلف → { qty, amount }
     for (const e of state.entries) if (!e.voided && e.kind === 'expense' && e.category === 'feed' && e.qty && e.date > from && e.date <= to) {
       fq += e.qty;
       fa += e.amount;
+      if (e.feedType) {
+        const t = (types[e.feedType] ||= { qty: 0, amount: 0 });
+        t.qty += e.qty;
+        t.amount += e.amount;
+      }
     }
-    out.push({ month: m, egg: egg?.avg ?? null, eggTrays: egg?.qty ?? 0, meat: meat?.avg ?? null, feed: fq ? Math.round((fa * QTY) / fq) : null, feedQty: fq });
+    const feedByType = Object.fromEntries(Object.entries(types).map(([k, v]) => [k, mulDiv(v.amount, QTY, v.qty)]));
+    out.push({ month: m, egg: egg?.avg ?? null, eggTrays: egg?.qty ?? 0, meat: meat?.avg ?? null, feed: fq ? mulDiv(fa, QTY, fq) : null, feedQty: fq, feedByType });
   }
   return out;
 }

@@ -36,11 +36,31 @@ export function entryRow(e, { cycleId = null, showCycles = true } = {}) {
   });
 }
 
-export function entryList(entries, { emptyText = 'لا توجد حركات', limit = 300, cycleId = null } = {}) {
+// قائمة قيود على صفحات: أول «limit» سطر، وزر «عرض المزيد» يضيف الصفحة التالية بدون إعادة رسم الشاشة.
+export function entryList(entries, { emptyText = 'لا توجد حركات', limit = 50, cycleId = null } = {}) {
   if (!entries.length) return empty(emptyText);
-  const el = list(entries.slice(0, limit).map((e) => entryRow(e, { cycleId })));
-  if (entries.length > limit) el.append(h('div', { class: 'empty small', text: `يُعرض ${F.num(limit)} من ${F.num(entries.length)}` }));
-  return el;
+  return pagedList(entries, (e) => entryRow(e, { cycleId }), { limit });
+}
+
+export function pagedList(items, render, { limit = 50 } = {}) {
+  const el = list();
+  if (items.length <= limit) {
+    el.append(...items.map(render));
+    return el;
+  }
+  let shown = 0;
+  const more = h('button', { type: 'button', class: 'btn block more' });
+  const next = () => {
+    const batch = items.slice(shown, shown + limit);
+    shown += batch.length;
+    el.append(...batch.map(render));
+    const left = items.length - shown;
+    if (left > 0) more.textContent = `عرض المزيد (${F.num(Math.min(left, limit))} من ${F.num(left)} باقي)`;
+    else more.remove();
+  };
+  more.addEventListener('click', next);
+  next();
+  return h('div', {}, el, more);
 }
 
 export const signClass = (u) => (u > 0 ? 'pos' : u < 0 ? 'neg' : '');

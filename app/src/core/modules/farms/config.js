@@ -26,6 +26,15 @@ export const EGG_GRADES = [
   { id: 'broken', name: 'كسر / فرز', order: 3 },
 ];
 
+// أنواع العلف (لبند «علف»): كل نوع بسعره واستهلاكه. المخزون والجرد للعلف كله.
+export const FEED_TYPES = [
+  { id: 'starter', name: 'بادي', order: 1 },
+  { id: 'grower', name: 'نامي', order: 2 },
+  { id: 'finisher', name: 'ناهي', order: 3 },
+  { id: 'prelay', name: 'ما قبل البياض', order: 4 },
+  { id: 'layer', name: 'بياض', order: 5 },
+];
+
 // منتجات البيع ثابتة في الكود لأن لكل منها طريقة حساب.
 export const PRODUCTS = {
   eggs: { name: 'بيض', unit: 'طبق', priceLabel: 'سعر الطبق' },

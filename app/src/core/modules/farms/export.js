@@ -46,21 +46,22 @@ export function workbookSheets(state, today = todayISO()) {
   const parties = [['الطرف', 'فواتير شراء آجل', 'سددنا', 'باقي علينا', 'فواتير بيع آجل', 'حصّلنا', 'باقي لينا', 'الصافي (لينا + / علينا −)']];
   for (const P of data.parties.values()) parties.push([name(state, P.personId), L(P.apTotal), L(P.paid), L(P.ap), L(P.arTotal), L(P.collected), L(P.ar), L(P.net)]);
 
-  const months = [['الدورة', 'الشهر', 'المرحلة', 'مقفول', 'المبيعات', 'المصروفات', 'صافي التشغيل', 'صافي رأسمالي', 'أطباق مباعة', 'متوسط سعر الطبق', 'تكلفة الطبق', 'نسبة الإنتاج %', 'النافق', 'الطيور آخر الشهر']];
+  const months = [['الدورة', 'الشهر', 'المرحلة', 'مقفول', 'المبيعات', 'المصروفات', 'صافي التشغيل', 'صافي رأسمالي', 'أطباق مباعة', 'متوسط سعر الطبق', 'تكلفة الطبق', 'أطباق منتجة', 'نسبة الإنتاج %', 'النافق', 'الفرز', 'علف مستهلك (مسجل)', 'الطيور آخر الشهر']];
   for (const C of cycles)
     for (const r of C.monthList) {
       if (!r.count) continue;
       const k = monthKpis(r, { kg: C.feed.kg ?? 1000 });
-      months.push([C.cycle.name, r.month, r.phase === 'regular' ? 'منتظم' : r.lay ? 'بشاير' : 'تأسيس', r.closed ? 'نعم' : '', L(r.sales), L(r.expenses), L(r.opNet), L(r.capNet), Qn(r.eggs.qty), L(k.eggAvg), L(k.costPerTray), pct(k.layRate), r.deaths, r.birdsEnd]);
+      months.push([C.cycle.name, r.month, r.phase === 'regular' ? 'منتظم' : r.lay ? 'بشاير' : 'تأسيس', r.closed ? 'نعم' : '', L(r.sales), L(r.expenses), L(r.opNet), L(r.capNet), Qn(r.eggs.qty), L(k.eggAvg), L(k.costPerTray), Qn(r.producedTrays), pct(k.layRate), r.deaths, r.culls, Qn(r.feedLogged), r.birdsEnd]);
     }
 
   const cycleNames = new Map(listEntities(state, 'cycle', { archived: true }).map((c) => [c.id, c.name]));
+  const invoiceOf = new Map(data.invoices.map((i) => [i.entryId, i]));
   const entries = [['التاريخ', 'على حساب شهر', 'النوع', 'البيان', 'الدورات', 'المبلغ', 'وارد/منصرف', 'الطرف/الشريك', 'آجل متبقي', 'ملاحظة', 'ملغى']];
   for (const e of state.entries.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
     const d = describeEntry(state, e);
     const where = e.allocs ? e.allocs.map((a) => `${cycleNames.get(a.cycleId) || a.cycleId}: ${a.amount / 100}`).join(' | ') : e.cycleId ? cycleNames.get(e.cycleId) || '' : '';
     const who = e.personId || e.partyId || e.fromId ? name(state, e.personId || e.partyId || e.fromId) : '';
-    const inv = data.invoices.find((i) => i.entryId === e.id);
+    const inv = invoiceOf.get(e.id);
     entries.push([e.date, e.month || '', d.label, d.title, where, d.amount ? L(d.amount) : '', d.sign > 0 ? 'وارد' : d.sign < 0 ? 'منصرف' : '', who, inv ? L(inv.outstanding) : '', e.note || '', e.voided ? `ملغى: ${e.voided.reason}` : '']);
   }
 

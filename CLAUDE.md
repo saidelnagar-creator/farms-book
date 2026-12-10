@@ -35,7 +35,8 @@ app/
       calc.js                farmData/computeAll: حساب كل الدورات معاً، الأرصدة، النقدية، الآجل (FIFO)، الشهور، المؤشرات، العلف، كشوف الحساب
       shares-math.js         الكسور: التاريخ المعتبر، الحصص في تاريخ، دخول بطيور، خروج، بيع حصة، التقريب الآمن
       flows.js               عمليات تولّد قيوداً عادية: التقسيم بعدد الطيور/الكمية، اقتراح تقسيم الدفعة، دخول/خروج/بيع، بداية من الدفتر
-      dashboard.js           الشاشة المجمّعة: moneyTotals، العلف المطلوب، تنبيهات القرار، الأسعار
+      dashboard.js           الشاشة المجمّعة: moneyTotals، العلف المطلوب، تنبيهات القرار، الأسعار (والعلف بالأنواع)
+      reports.js             البحث والفلترة (فهرس لكل نسخة من الحالة + نص محفوظ لكل قيد)، تعاملات المورد/التاجر، العلف بالأنواع
       export.js              شيتات الإكسيل
   src/storage/              store.js (فتح، ترحيل آمن، snapshots، استيراد)، idb.js، mirror.js، drive-sync.js (+ إكسيل شهري)
   src/ui/                   app.js (المسارات، القفل)، components.js، widgets.js (سطر القيد)، privacy.js، forms-common.js
@@ -43,7 +44,7 @@ app/
     forms/money.js           مصروف، بيع، سداد/تحصيل
     forms/partners.js        دفعة شريك، الحصص، دخول بطيور، خروج، بيع حصة، بداية من الدفتر
     forms/farm.js            مزرعة، دورة، تربية مشتركة، التسجيل اليومي، الجرد، إضافة/خصم طيور، الإقفال
-    screens/                 home (المجمّعة + العلف)، farms (المزارع، الدورة بتبويباتها، الشهر، كشف شريك في دورة)، people (الشركاء، الآجل)، entry، prices، backup، more، help، reminders
+    screens/                 home (المجمّعة + العلف)، farms (المزارع، الدورة بتبويباتها، الشهر، كشف شريك في دورة)، people (الشركاء، الموردين والتجار: الحساب والآجل والكميات والأسعار)، entry (القيد، كل الحركات بالبحث والفلترة)، prices، backup، more، help، reminders
 tests/unit tests/e2e (بيانات وهمية فقط)
 docs/                       ASSUMPTIONS (كل قرار)، CHANGELOG، ROADMAP، DEPLOY، INSTALL_IPHONE، SECURITY
 input/ output/              بيانات حقيقية — خارج git دائماً
@@ -59,15 +60,15 @@ input/ output/              بيانات حقيقية — خارج git دائم�
 |---|---|
 | `farm` | name, place? |
 | `cycle` | farmId, name, kind: layer\|broiler, house?, startDate, birds, ageDays, breed, layStart?, settleFrom?, status, endDate? |
-| `category` / `grade` | بنود المصروف (unit للكمية) / أنواع البيض |
+| `category` / `grade` / `feedType` | بنود المصروف (unit للكمية) / أنواع البيض / أنواع العلف (لبند feed) |
 | `batch` | تربية مشتركة: name, cycleIds[] |
-| `expense` | category, amount, qty?, price?, **allocs[{cycleId, amount, qty?, personId?}]**, partyId?, paid?, due?, capital?, month? |
-| `sale` | product (eggs\|birds\|manure\|bags\|other\|opening), grade?, qty?, weight?, price?, amount, allocs, partyId?, paid?, due?, capital? |
+| `expense` | category, feedType? (للعلف), amount, qty?, price?, **allocs[{cycleId, amount, qty?, personId?}]**, partyId?, paid?, due?, capital?, month? |
+| `sale` | product (eggs\|birds\|manure\|bags\|other\|opening), grade?, qty?, weight?, price?, per? (birds: kg افتراضي \| head), culled? (فرزة اتخصمت في اليومية), amount, allocs, partyId?, paid?, due?, capital? |
 | `payment` | personId, dir: in (الشريك دفع) \| out (استلم)، amount, allocs[{cycleId, amount}] |
 | `transfer` | cycleId, fromId, toId, amount — نقل رصيد بين شريكين (مع بيع حصة) |
 | `shares` | cycleId, **from (تاريخ)**, stakes[{personId, num, den}] مجموعها 1 بالضبط |
 | `flock` | cycleId, count (±) — إضافة/خصم طيور |
-| `log` | cycleId, days?, trays?, deaths?, feed?, weight? (جم) |
+| `log` | cycleId, days?, trays?, grades? {gradeId: أطباق} مجموعها = trays, deaths?, culls? (فرز ينقص العدد), feed?, feedType?, weight? (جم) |
 | `count` | item: birds\|feed (cycleId, qty) أو cash (amount) |
 | `party.pay` | partyId, dir: out (سداد لمورد) \| in (تحصيل من تاجر), amount |
 
@@ -77,13 +78,15 @@ input/ output/              بيانات حقيقية — خارج git دائم�
 2. **أعداد صحيحة فقط.** المبالغ بالقرش (×100)، الكميات ×1000. التحويل في `money.js` فقط. التقسيم بـ `splitByWeights`/`splitAmount`: آخر بند يأخذ الباقي.
 3. **allocs**: مجموعها = المبلغ دائماً؛ لو أكتر من سطر والقيد فيه qty (أو weight) فكل سطر له كميته ومجموعها = كمية القيد. `personId` في السطر = المبلغ كله على شريك بعينه.
 4. **الحصص من تاريخ**: القيد يتوزع بالحصص السارية في `effectiveDate(e)` (التاريخ محصوراً داخل شهر الحساب). تعدد نسخ في نفس اليوم ⇒ الأحدث تسجيلاً.
-5. **رصيد الشريك في الدورة** = paidIn − paidOut + transIn − transOut + results. **نقدية الدورة** = دفعات الشركاء − استلامهم + المحصَّل من المبيعات − المدفوع من المصروفات + التحصيل/السداد المنسوب. **الآجل** يُسدد/يُحصَّل لأقدم فاتورة أولاً وينسب لدوراتها؛ الزيادة = مقدم في `general.cash`.
-6. **المراحل** للبياض بشهر الحساب (تأسيس ← بشاير ← منتظم) مثل «مساعدي»؛ التسمين كله تأسيس. `capital` أو `opening` = رأسمالي في أي مرحلة.
-7. **الإقفال** لكل دورة بالشهر: قيد مقسوم مقفول لو أي دورة فيه شهرها مقفول. الدفعات/النقل/السداد حرة.
+5. **partyId + paid = amount** = كاش باسم المورد/التاجر (بلا فاتورة آجل)؛ paid < amount = آجل.
+6. **رصيد الشريك في الدورة** = paidIn − paidOut + transIn − transOut + results. **نقدية الدورة** = دفعات الشركاء − استلامهم + المحصَّل من المبيعات − المدفوع من المصروفات + التحصيل/السداد المنسوب. **الآجل** يُسدد/يُحصَّل لأقدم فاتورة أولاً وينسب لدوراتها؛ الزيادة = مقدم في `general.cash`.
+7. **المراحل** للبياض بشهر الحساب (تأسيس ← بشاير ← منتظم) مثل «مساعدي»؛ التسمين كله تأسيس. `capital` أو `opening` = رأسمالي في أي مرحلة.
+8. **الإقفال** لكل دورة بالشهر: قيد مقسوم مقفول لو أي دورة فيه شهرها مقفول. الدفعات/النقل/السداد حرة.
 
 ## ما لا يجوز كسره
 
-- **الثوابت** (`tests/unit/property.test.mjs`، 40 دفتر عشوائي): لكل دورة نقدية + ليها − عليها = مجموع أرصدة الشركاء (+ غير الموزَّع)؛ نتيجة الدورة = مجموع أنصبة الشهور = مجموع نتائج الشركاء؛ نقدية كل الدورات + العام = النقدية المحسوبة مباشرة (`cashAt`)؛ لا فاتورة بمتبقي سالب؛ إعادة البناء من السجل تعطي نفس النتائج.
+- **الثوابت** (`tests/unit/property.test.mjs`، 40 دفتر عشوائي): لكل دورة نقدية + ليها − عليها = مجموع أرصدة الشركاء (+ غير الموزَّع)؛ نتيجة الدورة = مجموع أنصبة الشهور = مجموع نتائج الشركاء؛ نقدية كل الدورات + العام = النقدية المحسوبة مباشرة (`cashAt`)؛ لا فاتورة بمتبقي سالب؛ العلف بالأنواع مجموعه = بند العلف؛ إجمالي البحث بدورة = مبيعاتها ومصروفاتها و`signOf` = اتجاه الوصف؛ إعادة البناء من السجل تعطي نفس النتائج.
+- **الأحداث لا تتغير بعد إضافتها**: نص النسخة الاحتياطية محفوظ لكل حدث (`eventJSON` في `backup.js`) ونص البحث لكل قيد بمعرّفه. أي كود يعدّل حدثاً أو قيداً في مكانه يكسر الاتنين.
 - **فصل الكود عن البيانات:** `DB_NAME = farms-book` وأسماء المخازن ثابتة. `sw.js` لا يلمس IndexedDB. كاش الأصول يبدأ بـ `fb-assets-` ولا يبدأ به أي كاش آخر (المرآة `fb-mirror-v1`). كل مفاتيح localStorage تبدأ بـ `fb` (نفس نطاق github.io مع «مساعدي» و«دفتر الخير»).
 - **لا تحذف نوع كيان/قيد له بيانات منشورة** ولا تغيّر معنى حقل مخزَّن؛ تغيير المعنى = ترحيل جديد في `core/migrations/`.
 - **لا بيانات حقيقية في git:** لا أسماء ولا أرقام حقيقية في الكود أو الاختبارات أو التوثيق. `input/` و`output/` في `.gitignore`. لو عندك أسماء حقيقية محلياً ضعها في `input/real-names.txt` (سطر لكل اسم) فيفحصها `sw-assets.test.mjs`.
@@ -95,7 +98,9 @@ input/ output/              بيانات حقيقية — خارج git دائم�
 
 ## إضافة ميزة
 1. قاعدة قابلة للتغيير ⇒ `config.js` (`DECISION_RULES` …) أو إعداد.
-2. منطق جديد في `core/modules/farms/` كدالة خالصة + اختبار وحدة؛ نوع قيد جديد ⇒ `index.js` (validate/describe/locksOf) + معالجته في `computeAll` + توليده في `property.test.mjs` + عمود في `export.js`.
+2. منطق جديد في `core/modules/farms/` كدالة خالصة + اختبار وحدة؛ نوع قيد جديد ⇒ `index.js` (validate/describe/locksOf) + معالجته في `computeAll` + `signOf` في `reports.js` + توليده في `property.test.mjs` + عمود في `export.js`.
+   قائمة افتراضية جديدة ⇒ `config.js` + `seeds` في `index.js`؛ بتوصل للأجهزة القديمة لوحدها عند الفتح (`_addMissingSeeds`).
+   القوائم الطويلة ⇒ `entryList`/`pagedList` (50 سطر + «عرض المزيد»)، ولا تبني نصوص بحث أو `describeEntry` لكل القيود في الرسم.
 3. الواجهة: نموذج في `ui/forms/` يحفظ عبر `store.run`، وشاشة/مسار في `ui/app.js`.
 4. `npm run sw:assets` ثم `npm run test:unit && npm run test:e2e`، حدّث `docs/CHANGELOG.md` وارفع `APP_VERSION`، والقرارات في `docs/ASSUMPTIONS.md`.
 

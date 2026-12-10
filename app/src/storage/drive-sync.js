@@ -82,9 +82,9 @@ export async function driveSyncNow(store, { force = false, fetchFn = globalThis.
   busy = true;
   try {
     const count = store.events.length;
-    const doc = store.exportDoc('drive');
-    const payload = c.password ? await encryptBackup(doc, c.password) : doc;
-    const res = await driveUpload({ token: c.token, fileId: c.fileId || null, name: DRIVE_FILE_NAME, content: JSON.stringify(payload), fetchFn });
+    const { text, exportedAt } = await store.exportText('drive');
+    const content = c.password ? JSON.stringify(await encryptBackup(text, c.password, { exportedAt })) : text;
+    const res = await driveUpload({ token: c.token, fileId: c.fileId || null, name: DRIVE_FILE_NAME, content, fetchFn });
     await store.setMeta('drive', { ...driveConfig(store), fileId: res.fileId, lastAt: new Date().toISOString(), lastEvents: count, lastError: null });
     await store.markBackedUp(); // نسخة كاملة خارج الجهاز
     await monthlyExcel(store, { fetchFn }).catch((e) => console.warn('excel upload failed', e));

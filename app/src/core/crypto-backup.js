@@ -25,14 +25,15 @@ async function deriveKey(password, salt, iterations) {
   return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-export async function encryptBackup(doc, password, { iterations = KDF_ITERATIONS } = {}) {
+// doc: مستند النسخة، أو نصه الجاهز (من exportText) ومعه exportedAt في الخيارات.
+export async function encryptBackup(doc, password, { iterations = KDF_ITERATIONS, exportedAt } = {}) {
   if (!subtle) throw new ValidationError('التشفير غير متاح في هذا المتصفح');
   if (typeof password !== 'string' || password.length < 6) throw new ValidationError('كلمة السر 6 أحرف على الأقل');
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveKey(password, salt, iterations);
-  const data = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(doc))));
-  return { app: APP_ID, format: 'backup-encrypted', v: 1, kdf: 'PBKDF2-SHA256', iterations, cipher: 'AES-256-GCM', exportedAt: doc.exportedAt, salt: toB64(salt), iv: toB64(iv), data: toB64(data) };
+  const data = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(typeof doc === 'string' ? doc : JSON.stringify(doc))));
+  return { app: APP_ID, format: 'backup-encrypted', v: 1, kdf: 'PBKDF2-SHA256', iterations, cipher: 'AES-256-GCM', exportedAt: typeof doc === 'string' ? exportedAt || null : doc.exportedAt, salt: toB64(salt), iv: toB64(iv), data: toB64(data) };
 }
 
 // يعيد مستند النسخة (كائناً) جاهزاً لـ parseBackup. كلمة سر خاطئة أو ملف معدَّل ⇒ ValidationError.

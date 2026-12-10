@@ -3,7 +3,7 @@ import { entity, closedMonths } from '../../engine.js';
 import { isShare, sumShares, isWhole, weightsOf } from '../../shares.js';
 import { QTY, lineAmount, mulDiv } from '../../money.js';
 import { addDays, addMonths, check, isDate, isMonth, nonEmpty, ymOf } from '../../util.js';
-import { BREEDS, COUNT_ITEMS, CYCLE_KINDS, CYCLE_STATUS, DECISION_RULES, EGG_GRADES, EXPENSE_CATEGORIES, PRODUCTS } from './config.js';
+import { BREEDS, COUNT_ITEMS, CYCLE_KINDS, CYCLE_STATUS, DECISION_RULES, EGG_GRADES, EXPENSE_CATEGORIES, FEED_TYPES, PRODUCTS } from './config.js';
 import { farmData, scopeOf } from './calc.js';
 import { ME } from '../common.js';
 
@@ -71,6 +71,13 @@ function validateParty(s, e) {
   check(opt(e.due) || isDate(e.due), 'ميعاد الاستحقاق غير صالح');
 }
 
+// نوع العلف: لبند العلف فقط.
+function validateFeedType(s, e) {
+  if (opt(e.feedType)) return;
+  check(e.category === 'feed', 'نوع العلف لبند العلف فقط');
+  check(entity(s, 'feedType', e.feedType), 'نوع العلف غير موجود');
+}
+
 function validateQPA(e) {
   check(posInt(e.amount), 'المبلغ يجب أن يكون أكبر من صفر');
   if (!opt(e.qty)) check(nonNegInt(e.qty), 'الكمية غير صالحة');
@@ -131,6 +138,10 @@ export default {
       label: 'نوع بيض',
       validate: (s, x) => check(nonEmpty(x.name), 'اكتب اسم النوع'),
     },
+    feedType: {
+      label: 'نوع علف',
+      validate: (s, x) => check(nonEmpty(x.name), 'اكتب اسم نوع العلف'),
+    },
     // تربية مشتركة: دورات بطيورها في مكان واحد؛ المصروف عليها يتقسم بعدد طيور كل دورة وقت المصروف.
     batch: {
       label: 'تربية مشتركة',
@@ -150,14 +161,16 @@ export default {
         check(entity(s, 'category', e.category), 'اختر بند المصروف');
         validateQPA(e);
         if (e.qty && e.price) check(lineAmount(e.qty, e.price) === e.amount, 'المبلغ لا يساوي الكمية × السعر');
+        validateFeedType(s, e);
         validateAllocs(s, e, { allowPerson: true });
         validateParty(s, e);
       },
       describe: (s, e) => {
         const c = entity(s, 'category', e.category);
+        const ft = e.feedType ? entity(s, 'feedType', e.feedType)?.name : '';
         const unitPrice = e.price || (e.qty ? mulDiv(e.amount, QTY, e.qty) : 0);
         const q = e.qty ? ` · ${[qtyText(e.qty), c?.unit].filter(Boolean).join(' ')}${unitPrice ? ` × ${money(unitPrice)}` : ''}` : '';
-        return { title: `${c?.name || 'مصروف'}${q}`, amount: e.amount, sign: -1, tag: 'expense', cycles: cyclesText(s, e) };
+        return { title: `${c?.name || 'مصروف'}${ft ? ` ${ft}` : ''}${q}`, amount: e.amount, sign: -1, tag: 'expense', cycles: cyclesText(s, e) };
       },
     },
     sale: {
@@ -172,15 +185,19 @@ export default {
           check(lineAmount(e.qty, e.price) === e.amount, 'المبلغ لا يساوي العدد × السعر');
         } else if (e.product === 'birds') {
           if (!opt(e.weight)) check(nonNegInt(e.weight), 'الوزن غير صالح');
-          if (e.weight && e.price) check(lineAmount(e.weight, e.price) === e.amount, 'المبلغ لا يساوي الوزن × سعر الكيلو');
+          check(opt(e.per) || e.per === 'kg' || e.per === 'head', 'طريقة السعر غير صالحة');
+          if (e.per === 'head') {
+            if (e.qty && e.price) check(lineAmount(e.qty, e.price) === e.amount, 'المبلغ لا يساوي العدد × سعر الطائر');
+          } else if (e.weight && e.price) check(lineAmount(e.weight, e.price) === e.amount, 'المبلغ لا يساوي الوزن × سعر الكيلو');
         } else if (e.qty && e.price) check(lineAmount(e.qty, e.price) === e.amount, 'المبلغ لا يساوي العدد × السعر');
+        check(opt(e.culled) || (e.culled === true && e.product === 'birds' && posInt(e.qty)), 'علامة الفرز لبيع الطيور بالعدد فقط');
         validateAllocs(s, e, { keys: ['qty', 'weight'], allowPerson: true });
         validateParty(s, e);
       },
       describe: (s, e) => {
         let title = PRODUCTS[e.product]?.name || 'بيع';
         if (e.product === 'eggs') title = `بيض ${entity(s, 'grade', e.grade)?.name || ''} · ${qtyText(e.qty)} طبق × ${money(e.price)}`;
-        else if (e.product === 'birds') title = `بيع طيور${e.qty ? ` · ${qtyText(e.qty)} طائر` : ''}${e.weight ? ` · ${qtyText(e.weight)} كجم` : ''}`;
+        else if (e.product === 'birds') title = `بيع ${e.culled ? 'فرزة' : 'طيور'}${e.qty ? ` · ${qtyText(e.qty)} طائر` : ''}${e.weight ? ` · ${qtyText(e.weight)} كجم` : ''}${e.per === 'head' && e.price ? ` × ${money(e.price)} للطائر` : ''}`;
         else if (e.qty && e.price) title += ` · ${qtyText(e.qty)} × ${money(e.price)}`;
         return { title, amount: e.amount, sign: 1, tag: 'sale', cycles: cyclesText(s, e) };
       },
@@ -249,13 +266,26 @@ export default {
       locksOf: cycleLock,
       validate: (s, e) => {
         cycleOf(s, e.cycleId);
-        for (const k of ['deaths', 'trays', 'feed', 'weight']) check(opt(e[k]) || nonNegInt(e[k]), 'رقم غير صالح');
+        for (const k of ['deaths', 'culls', 'trays', 'feed', 'weight']) check(opt(e[k]) || nonNegInt(e[k]), 'رقم غير صالح');
         check(opt(e.days) || (Number.isInteger(e.days) && e.days >= 1 && e.days <= 31), 'عدد الأيام اللي يغطيها التسجيل من 1 إلى 31');
-        check(e.deaths || e.trays || e.feed || e.weight || nonEmpty(e.note), 'أدخل الإنتاج أو النافق أو العلف أو ملاحظة');
+        // الإنتاج بأنواع البيض (اختياري): مجموعها = إجمالي الإنتاج.
+        if (!opt(e.grades)) {
+          check(typeof e.grades === 'object' && !Array.isArray(e.grades), 'الإنتاج بالأنواع غير صالح');
+          let t = 0;
+          for (const [g, q] of Object.entries(e.grades)) {
+            check(entity(s, 'grade', g), 'نوع البيض غير موجود');
+            check(nonNegInt(q), 'إنتاج النوع غير صالح');
+            t += q;
+          }
+          check(t === (e.trays || 0), 'مجموع الأنواع لا يساوي إجمالي الإنتاج');
+        }
+        if (!opt(e.feedType)) check(e.feed > 0 && entity(s, 'feedType', e.feedType), 'نوع العلف غير موجود');
+        check(e.deaths || e.culls || e.trays || e.feed || e.weight || nonEmpty(e.note), 'أدخل الإنتاج أو النافق أو الفرز أو العلف أو ملاحظة');
       },
       describe: (s, e) => {
         const unit = entity(s, 'category', 'feed')?.unit || '';
-        const parts = [e.days > 1 ? `${e.days} أيام` : '', e.trays ? `إنتاج ${qtyText(e.trays)} طبق` : '', e.deaths ? `نافق ${e.deaths}` : '', e.feed ? `علف ${qtyText(e.feed)} ${unit}` : '', e.weight ? `وزن ${e.weight} جم` : ''].filter(Boolean);
+        const ft = e.feedType ? entity(s, 'feedType', e.feedType)?.name : '';
+        const parts = [e.days > 1 ? `${e.days} أيام` : '', e.trays ? `إنتاج ${qtyText(e.trays)} طبق` : '', e.deaths ? `نافق ${e.deaths}` : '', e.culls ? `فرز ${e.culls}` : '', e.feed ? `علف${ft ? ` ${ft}` : ''} ${qtyText(e.feed)} ${unit}` : '', e.weight ? `وزن ${e.weight} جم` : ''].filter(Boolean);
         return { title: parts.join(' · ') || e.note || 'تسجيل', amount: 0, sign: 0, tag: 'log', cycles: cycleName(s, e.cycleId) };
       },
     },
@@ -286,7 +316,7 @@ export default {
       describe: (s, e) => ({ title: e.dir === 'out' ? `سداد لـ ${personName(s, e.partyId)}` : `تحصيل من ${personName(s, e.partyId)}`, amount: e.amount, sign: e.dir === 'in' ? 1 : -1, tag: 'party', cycles: '' }),
     },
   },
-  seeds: () => [...EXPENSE_CATEGORIES.map((c) => ['category', c]), ...EGG_GRADES.map((g) => ['grade', g])],
+  seeds: () => [...EXPENSE_CATEGORIES.map((c) => ['category', c]), ...EGG_GRADES.map((g) => ['grade', g]), ...FEED_TYPES.map((f) => ['feedType', f])],
 
   // تذكيرات: شهور انتهت ولم تُقفل، والآجل المستحق أو المتأخر.
   reminders(state, today) {

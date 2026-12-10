@@ -15,10 +15,10 @@ import { workbookSheets } from '../../core/modules/farms/export.js';
 export async function exportBackupNow({ password = null } = {}) {
   const store = ctx.store;
   try {
-    const doc = store.exportDoc('');
-    const payload = password ? await encryptBackup(doc, password) : doc;
+    const { text, exportedAt } = await store.exportText('');
+    const content = password ? JSON.stringify(await encryptBackup(text, password, { exportedAt })) : text;
     const name = `farms-book-backup-${ctx.today()}${password ? '-protected' : ''}.json`;
-    const res = await saveFile(name, JSON.stringify(payload), 'application/json');
+    const res = await saveFile(name, content, 'application/json');
     if (res === 'cancelled') return false;
     await store.markBackedUp();
     toast(password ? 'تم تجهيز النسخة المحمية بكلمة سر' : 'تم تجهيز النسخة الاحتياطية');

@@ -71,7 +71,7 @@ const TABS = [
   ['#/', 'home', 'الرئيسية', 'home'],
   ['#/farms', 'grid', 'المزارع', 'farms'],
   ['#/partners', 'users', 'الشركاء', 'partners'],
-  ['#/parties', 'wallet', 'الآجل', 'parties'],
+  ['#/parties', 'wallet', 'التجار', 'parties'],
   ['#/more', 'more', 'المزيد', 'more'],
 ];
 

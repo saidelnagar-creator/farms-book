@@ -2,14 +2,26 @@
 import { APP_ID, APP_VERSION } from '../config/version.js';
 import { buildState } from './engine.js';
 import { SCHEMA_VERSION, migrateDoc } from './migrations/index.js';
-import { sha256 } from './sha256.js';
+import { sha256, sha256Async } from './sha256.js';
 import { ValidationError, cmp, stableStringify } from './util.js';
 
-export const checksumOf = (schemaVersion, events) => sha256(stableStringify({ schemaVersion, events }));
+// الحدث لا يتغير بعد إضافته للسجل، فنصّه الثابت يُحسب مرة واحدة ويُعاد استخدامه في كل نسخة (المرآة، Drive، التصدير).
+const eventText = new WeakMap();
+export function eventJSON(ev) {
+  let s = eventText.get(ev);
+  if (s === undefined) {
+    s = stableStringify(ev);
+    eventText.set(ev, s);
+  }
+  return s;
+}
+const eventsJSON = (events) => '[' + events.map(eventJSON).join(',') + ']';
+// = stableStringify({ schemaVersion, events }) حرفياً (المفاتيح مرتبة: events ثم schemaVersion).
+const checksumText = (schemaVersion, eventsText) => `{"events":${eventsText},"schemaVersion":${JSON.stringify(schemaVersion)}}`;
 
-export function exportDoc(sourceEvents, { now = new Date(), deviceId = null, note = '' } = {}) {
-  const events = sourceEvents.slice();
-  const state = buildState(events);
+export const checksumOf = (schemaVersion, events) => sha256(checksumText(schemaVersion, eventsJSON(events)));
+
+function header(state, events, { now = new Date(), deviceId = null, note = '' }) {
   return {
     app: APP_ID,
     format: 'backup',
@@ -18,10 +30,24 @@ export function exportDoc(sourceEvents, { now = new Date(), deviceId = null, not
     exportedAt: typeof now === 'string' ? now : now.toISOString(),
     deviceId,
     note,
-    counts: countsOf(state, events),
-    events,
-    checksum: checksumOf(SCHEMA_VERSION, events),
+    counts: countsOf(state || buildState(events), events),
   };
+}
+
+export function exportDoc(sourceEvents, opts = {}) {
+  const events = sourceEvents.slice();
+  return { ...header(opts.state, events, opts), events, checksum: checksumOf(SCHEMA_VERSION, events) };
+}
+
+// نفس مستند exportDoc لكن نصاً جاهزاً للحفظ، بلا تجميد للواجهة: نصوص الأحداث محفوظة، والـ checksum بالتشفير الأصلي.
+// state (اختياري) = حالة نفس الأحداث لتجنب إعادة بنائها.
+export async function exportText(sourceEvents, opts = {}) {
+  const events = sourceEvents.slice();
+  const head = header(opts.state, events, opts);
+  const list = eventsJSON(events);
+  const checksum = await sha256Async(checksumText(SCHEMA_VERSION, list));
+  const text = JSON.stringify(head).slice(0, -1) + ',"events":' + list + ',"checksum":' + JSON.stringify(checksum) + '}';
+  return { text, exportedAt: head.exportedAt, counts: head.counts, checksum };
 }
 
 export function countsOf(state, events) {

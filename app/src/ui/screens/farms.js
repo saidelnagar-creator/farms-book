@@ -8,6 +8,8 @@ import { QTY } from '../../core/money.js';
 import { formatShare } from '../../core/shares.js';
 import { CYCLE_KINDS, CYCLE_STATUS, PRODUCTS } from '../../core/modules/farms/config.js';
 import { aggregateMonths, cycleData, cycleStatement, farmData, monthKpis } from '../../core/modules/farms/calc.js';
+import { feedTypesOf } from '../../core/modules/farms/reports.js';
+import { openEntries } from './entry.js';
 import { expenseForm, saleForm } from '../forms/money.js';
 import { exitForm, joinForm, openingForm, paymentForm, sellForm, sharesForm } from '../forms/partners.js';
 import { countForm, cycleForm, dailyForm, farmForm, flockForm, toggleMonthClose } from '../forms/farm.js';
@@ -214,7 +216,7 @@ function entriesTab(C) {
     { value: 'log', label: 'إنتاج' },
   ];
   const list = C.entries.filter((e) => !f.kind || e.kind === f.kind).slice().reverse();
-  return h('div', {}, chips(kinds, f.kind, (v) => ((f.kind = v), ctx.refresh())), entryList(list, { cycleId: C.id }));
+  return h('div', {}, chips(kinds, f.kind, (v) => ((f.kind = v), ctx.refresh())), h('button', { class: 'btn small', text: '🔎 بحث وفلترة حركات الدورة', onclick: () => openEntries({ cycleId: C.id }) }), entryList(list, { cycleId: C.id }));
 }
 
 function kpisTab(C) {
@@ -229,6 +231,7 @@ function kpisTab(C) {
         { class: 'card' },
         kv('الطيور المدخلة', F.num(k.placed), '', { secret: false }),
         kv('النافق', `${F.num(C.totals.deaths)} · ${pct(k.mortality, 1)}`, '', { secret: false }),
+        C.totals.culls ? kv('الفرز', `${F.num(C.totals.culls)} · ${pct(k.cullRate, 1)}`, '', { secret: false }) : null,
         kv('المباع', `${F.qty(C.totals.birdsSold, { decimals: 0 })} طائر · ${F.num(round(k.weightKg))} كجم`, '', { secret: false }),
         kv('متوسط الوزن', k.avgWeight ? `${F.num(round(k.avgWeight, 2))} كجم` : k.lastWeight ? `${F.num(k.lastWeight.grams)} جم (عينة ${F.date(k.lastWeight.date)})` : '—', '', { secret: false }),
         kv('معامل التحويل (علف ÷ لحم)', k.fcr ? F.num(round(k.fcr, 2)) : '—', '', { secret: false }),
@@ -242,10 +245,10 @@ function kpisTab(C) {
     sectionTitle('شهر بشهر'),
     rows.length
       ? table(
-          [{ label: 'الشهر' }, { label: 'الإنتاج', num: true }, { label: 'سعر الطبق', num: true }, { label: 'تكلفة الطبق', num: true }, { label: 'علف/طائر جم', num: true }, { label: 'نافق', num: true }, { label: 'الصافي', num: true }],
+          [{ label: 'الشهر' }, { label: 'الإنتاج', num: true }, { label: 'سعر الطبق', num: true }, { label: 'تكلفة الطبق', num: true }, { label: 'علف/طائر جم', num: true }, { label: 'نافق', num: true }, ...(C.totals.culls ? [{ label: 'فرز', num: true }] : []), { label: 'الصافي', num: true }],
           rows.map((r) => {
             const m = monthKpis(r, { kg });
-            return [F.monthShort(r.month) + ' ' + r.month.slice(2, 4), pct(m.layRate), m.eggAvg ? F.money(m.eggAvg) : '—', m.costPerTray ? F.money(m.costPerTray) : '—', m.feedGramsPerBird ? F.num(round(m.feedGramsPerBird)) : '—', F.num(r.deaths), F.money(r.opNet + r.capNet)];
+            return [F.monthShort(r.month) + ' ' + r.month.slice(2, 4), pct(m.layRate), m.eggAvg ? F.money(m.eggAvg) : '—', m.costPerTray ? F.money(m.costPerTray) : '—', m.feedGramsPerBird ? F.num(round(m.feedGramsPerBird)) : '—', F.num(r.deaths), ...(C.totals.culls ? [F.num(r.culls)] : []), F.money(r.opNet + r.capNet)];
           }),
           { pg: PG },
         )
@@ -272,10 +275,28 @@ function feedTab(C) {
       kv('يكفي', f.daysLeft === null ? '—' : `${F.num(Math.floor(f.daysLeft))} يوم`, f.daysLeft !== null && f.daysLeft < 5 ? 'neg' : '', { secret: false }),
       h('button', { class: 'btn small', text: 'جرد العلف', onclick: () => countForm({ cycleId: C.id, item: 'feed' }) }),
     ),
+    feedTypesSection(C),
     sectionTitle('مشتريات العلف'),
-    f.buys.length ? table([{ label: 'التاريخ' }, { label: `الكمية (${unit})`, num: true }], f.buys.slice().reverse().slice(0, 30).map((b) => [F.date(b.date), F.qty(b.qty)]), { pg: 'other' }) : empty('لا توجد مشتريات علف بكمية'),
+    f.buys.length ? table([{ label: 'التاريخ' }, { label: 'النوع' }, { label: `الكمية (${unit})`, num: true }], f.buys.slice().reverse().slice(0, 30).map((b) => [F.date(b.date), b.feedType ? entity(ctx.state, 'feedType', b.feedType)?.name || '' : '—', F.qty(b.qty)]), { pg: 'other' }) : empty('لا توجد مشتريات علف بكمية'),
   );
   return out;
+}
+
+// العلف بالأنواع: المشترى ومتوسط سعره، والمستهلك المسجل في اليومية.
+function feedTypesSection(C, byType = C.totals.feedByType) {
+  const rows = feedTypesOf({ totals: { feedByType: byType } });
+  if (!rows.some((r) => r.feedType)) return null;
+  const unit = C.feed.unit;
+  return h(
+    'div',
+    {},
+    sectionTitle('العلف بالأنواع'),
+    table(
+      [{ label: 'النوع' }, { label: `مشترى (${unit})`, num: true }, { label: 'متوسط السعر', num: true }, { label: `مستهلك مسجل`, num: true }],
+      rows.map((r) => [r.feedType ? entity(ctx.state, 'feedType', r.feedType)?.name || '؟' : 'غير محدد', r.qty ? F.qty(r.qty) : '—', r.avg !== null ? F.money(r.avg) : '—', r.used ? F.qty(r.used) : '—']),
+      { pg: PG },
+    ),
+  );
 }
 
 // ---------- الشهر ----------
@@ -310,11 +331,16 @@ export function monthScreen({ id, month }) {
         kv('الإنتاج اليومي', k.producedPerDay ? `${F.num(round(k.producedPerDay, 1))} طبق ${k.producedFromLog ? '(مسجل)' : '(من المباع)'}` : '—', '', { secret: false }),
         kv('نسبة الإنتاج', pct(k.layRate, 1), '', { secret: false }),
         kv('النافق', `${F.num(r.deaths)}${k.mortality !== null ? ` · ${pct(k.mortality, 2)}` : ''}`, '', { secret: false }),
+        r.culls ? kv('الفرز', `${F.num(r.culls)}${k.cullRate !== null ? ` · ${pct(k.cullRate, 2)}` : ''}`, '', { secret: false }) : null,
+        ...Object.entries(r.producedByGrade)
+          .filter(([, q]) => q)
+          .map(([g, q]) => kv(`إنتاج ${entity(ctx.state, 'grade', g)?.name || g}`, `${F.qty(q)} طبق${r.producedTrays ? ` · ${pct(q / r.producedTrays, 1)}` : ''}`, '', { secret: false })),
         k.feedQty ? kv('العلف المشترى', `${F.qty(k.feedQty)} ${unit} · متوسط ${k.feedAvg ? F.money(k.feedAvg) : '—'}`, '', { secret: false }) : null,
         k.feedGramsPerBird ? kv('علف لكل طائر', `${F.num(round(k.feedGramsPerBird))} جم/يوم ${k.feedFromLog ? '(مسجل)' : '(تقريبي من الشراء)'}`, '', { secret: false }) : null,
         k.costPerTray ? kv('تكلفة الطبق (سعر التعادل)', F.money(k.costPerTray), '', { pg: PG }) : null,
       ),
       h('div', { class: 'btn-row', style: { marginTop: '12px' } }, h('button', { class: `btn ${r.closed ? '' : 'primary'}`, text: r.closed ? 'فتح الشهر' : 'إقفال الشهر', onclick: () => toggleMonthClose(id, month, { sales: r.sales, expenses: r.expenses, byPerson: r.byPerson }) })),
+      feedTypesSection(C, r.feedByType),
       sectionTitle('حركات الشهر'),
       entryList(entries, { cycleId: id }),
     ),

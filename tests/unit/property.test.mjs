@@ -4,12 +4,15 @@
 //  3) نتيجة كل دورة = مجموع أنصبة الشركاء الشهرية (+ غير الموزَّع).
 //  4) لا فاتورة آجلة بمتبقي سالب، ومجموع المتبقي = رصيد المورد/التاجر.
 //  5) إعادة البناء من السجل تعطي نفس النتائج.
+//  6) العلف بالأنواع مجموعه = بند العلف، والإنتاج بالأنواع ≤ الإنتاج، والبحث يطابق إجماليات الدورة.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Book } from '../../app/src/core/book.js';
 import { farmData, cashAt } from '../../app/src/core/modules/farms/calc.js';
 import { moneyTotals } from '../../app/src/core/modules/farms/dashboard.js';
 import { allocsByBirds, exitPartnerEntries, joinPartnerEntries, sellStakeEntries } from '../../app/src/core/modules/farms/flows.js';
+import { searchEntries, signOf } from '../../app/src/core/modules/farms/reports.js';
+import { describeEntry } from '../../app/src/core/engine.js';
 import { addDays } from '../../app/src/core/util.js';
 
 function rng(seed) {
@@ -63,13 +66,17 @@ function randomBook(seed) {
         if (multi) allocs = allocsByBirds(b.state, ids, date, amount, qty).map(({ birds, ...a }) => a);
         else allocs = [{ cycleId: c.id, amount }];
         const credit = r() < 0.4;
-        b.addEntry({ kind: 'expense', category: pick(['feed', 'vet', 'labor', 'chicks']), date, amount, ...(qty ? { qty } : {}), allocs, ...(credit ? { partyId: pick(parties.slice(0, 2)), paid: int(0, amount) } : {}), ...(r() < 0.1 ? { month: '2026-04' } : {}) }, o);
+        const cashParty = !credit && r() < 0.3; // كاش باسم المورد
+        const category = pick(['feed', 'vet', 'labor', 'chicks']);
+        const feedType = category === 'feed' && r() < 0.6 ? pick(['starter', 'grower', 'layer']) : undefined;
+        b.addEntry({ kind: 'expense', category, ...(feedType ? { feedType } : {}), date, amount, ...(qty ? { qty } : {}), allocs, ...(credit ? { partyId: pick(parties.slice(0, 2)), paid: int(0, amount) } : cashParty ? { partyId: pick(parties.slice(0, 2)), paid: amount } : {}), ...(r() < 0.1 ? { month: '2026-04' } : {}) }, o);
       } else if (k < 0.45) {
         const trays = int(1, 900);
         const price = int(1000, 20000);
         const amount = Math.round((trays * 1000 * price) / 1000);
         const credit = r() < 0.4;
-        b.addEntry({ kind: 'sale', product: 'eggs', grade: 'normal', date, qty: trays * 1000, price, amount, allocs: [{ cycleId: c.id, amount }], ...(credit ? { partyId: 't1', paid: int(0, amount) } : {}) }, o);
+        const cashParty = !credit && r() < 0.3;
+        b.addEntry({ kind: 'sale', product: 'eggs', grade: 'normal', date, qty: trays * 1000, price, amount, allocs: [{ cycleId: c.id, amount }], ...(credit ? { partyId: 't1', paid: int(0, amount) } : cashParty ? { partyId: 't1', paid: amount } : {}) }, o);
       } else if (k < 0.55) {
         const data = farmData(b.state, TODAY);
         const C = data.cycles.get(c.id);
@@ -79,7 +86,11 @@ function randomBook(seed) {
       } else if (k < 0.62) {
         b.addEntry({ kind: 'party.pay', partyId: pick(parties), dir: r() < 0.6 ? 'out' : 'in', date, amount: int(1, 400000) }, o);
       } else if (k < 0.7) {
-        b.addEntry({ kind: 'log', cycleId: c.id, date, deaths: int(0, 20), trays: int(0, 300) * 1000, days: int(1, 7), feed: r() < 0.5 ? int(0, 2000) : undefined }, o);
+        const trays = int(0, 300) * 1000;
+        const normal = int(0, trays / 1000) * 1000;
+        const grades = trays && r() < 0.5 ? { normal, broken: trays - normal } : undefined;
+        const feed = r() < 0.5 ? int(1, 2000) : undefined;
+        b.addEntry({ kind: 'log', cycleId: c.id, date, deaths: int(0, 20), culls: r() < 0.3 ? int(1, 15) : undefined, trays, grades, days: int(1, 7), feed, feedType: feed && r() < 0.5 ? pick(['grower', 'layer']) : undefined }, o);
       } else if (k < 0.75 && date >= c.start) {
         b.addEntries(joinPartnerEntries(b.state, { cycleId: c.id, personId: pick(people), date, birds: int(10, 2000), mode: r() < 0.5 ? 'inkind' : 'cash', cost: int(0, 100000), paid: int(0, 100000) }).entries, o);
       } else if (k < 0.78 && date >= c.start) {
@@ -95,6 +106,14 @@ function randomBook(seed) {
         if (e) b.voidEntry(e.id, 'اختبار', date, o);
       } else if (k < 0.88) {
         b.addEntry({ kind: 'count', item: 'birds', cycleId: c.id, date, qty: int(0, 5000) * 1000 }, o);
+      } else if (k < 0.895) {
+        // بيع طيور بالعدد (سعر الطائر) أو بالكيلو، وأحياناً فرزة متسجلة في اليومية.
+        const n = int(1, 50);
+        const perHead = r() < 0.5;
+        const price = int(5000, 30000);
+        const weight = int(1000, 100000);
+        const amount = perHead ? n * price : Math.round((weight * price) / 1000);
+        b.addEntry({ kind: 'sale', product: 'birds', date, qty: n * 1000, ...(perHead ? { per: 'head', price } : { weight, price }), amount, allocs: [{ cycleId: c.id, amount }], ...(r() < 0.3 ? { culled: true } : {}) }, o);
       } else if (k < 0.9) {
         const m = date.slice(0, 7);
         if (!b.state.closed.get(`cycle:${c.id}`)?.has(m)) b.dispatch('month.close', { scope: `cycle:${c.id}`, month: m }, o);
@@ -137,6 +156,19 @@ function check(b, label) {
   const t = moneyTotals(data);
   assert.equal(t.cash, cashAt(b.state, TODAY), `${label}: النقدية المنسوبة ≠ النقدية المباشرة`);
   assert.equal(t.net, t.mine + t.unallocated, `${label}: صافي المدير`);
+  for (const C of data.cycles.values()) {
+    const t = C.totals;
+    const ft = Object.values(t.feedByType);
+    assert.equal(ft.reduce((s, x) => s + x.amount, 0), C.monthList.reduce((s, r) => s + (r.byCategory.feed?.amount || 0), 0), `${label}: مبالغ العلف بالأنواع ≠ بند العلف`);
+    assert.equal(ft.reduce((s, x) => s + x.qty, 0), t.feedQty, `${label}: كميات العلف بالأنواع`);
+    assert.equal(ft.reduce((s, x) => s + x.used, 0), C.monthList.reduce((s, r) => s + r.feedLogged, 0), `${label}: العلف المستهلك بالأنواع`);
+    assert.ok(Object.values(t.producedByGrade).reduce((s, x) => s + x, 0) <= t.producedTrays, `${label}: الإنتاج بالأنواع أكبر من الإجمالي`);
+    const sold = searchEntries(b.state, { status: 'active', cycleId: C.id, group: 'sale' }).totals.in;
+    const spent = searchEntries(b.state, { status: 'active', cycleId: C.id, group: 'expense' }).totals.out;
+    assert.equal(sold, t.sales, `${label}: بحث المبيعات ≠ مبيعات الدورة`);
+    assert.equal(spent, t.expenses, `${label}: بحث المصروفات ≠ مصروفات الدورة`);
+  }
+  for (const e of b.state.entries) assert.equal(signOf(e), describeEntry(b.state, e).sign, `${label}: اتجاه ${e.kind} في البحث ≠ وصفه`);
   const rebuilt = farmData(new Book(b.events).state, TODAY);
   for (const [id, C] of data.cycles) {
     const R = rebuilt.cycles.get(id);

@@ -1487,3 +1487,15 @@ details.more-opts > summary {
   padding: 0;
   flex: none;
 }
+
+/* ---------- اليومية: سطر الدورة بلا زر حذف فياخد العرض كله ---------- */
+.line.daily {
+  padding-left: 10px;
+}
+.line.daily .grid3,
+.line.daily .grid2 {
+  margin-top: 6px;
+}
+.chips.filters {
+  margin-bottom: 8px;
+}

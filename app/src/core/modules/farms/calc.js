@@ -32,6 +32,7 @@ export function farmData(state, today = todayISO()) {
 }
 export const cycleData = (state, cycleId, today = todayISO()) => farmData(state, today).cycles.get(cycleId) || null;
 
+const blankFeed = () => ({ qty: 0, amount: 0, qtyAmount: 0, entries: 0, used: 0 });
 const blankCat = () => ({ amount: 0, qty: 0, qtyAmount: 0, entries: 0, noQty: 0 });
 const blankMonth = (month) => ({
   month,
@@ -44,7 +45,7 @@ const blankMonth = (month) => ({
   sales: 0,
   capSales: 0, // مبيعات رأسمالية (رصيد سابق، أو معلَّمة رأسمالي) — لا تدخل ربح الشهر
   eggs: { qty: 0, amount: 0, byGrade: {} },
-  birds: { qty: 0, weight: 0, amount: 0 },
+  birds: { qty: 0, weight: 0, amount: 0, weightAmount: 0 }, // weightAmount: مبلغ المبيع اللي له وزن (لسعر الكيلو)
   manure: { qty: 0, amount: 0 },
   bags: { qty: 0, amount: 0 },
   other: { amount: 0 },
@@ -58,10 +59,13 @@ const blankMonth = (month) => ({
   capNet: 0,
   byPerson: {}, // personId → نصيبه من نتيجة الشهر
   deaths: 0,
+  culls: 0, // الفرز: طيور اتشالت من القطيع (من اليومية)
   producedTrays: 0,
+  producedByGrade: {}, // gradeId → أطباق (من اليومية لو اتسجلت بالأنواع)
   producedDays: 0, // أيام يغطيها تسجيل الإنتاج (التسجيل الأسبوعي = 7 أيام)
   feedLogged: 0,
   feedLoggedDays: 0,
+  feedByType: {}, // typeId ('' = غير محدد) → { qty, amount, qtyAmount, used } شراء واستهلاك مسجل
   weightSamples: [],
   days: 0,
   birdsStart: 0,
@@ -155,8 +159,17 @@ export function computeAll(state, today = todayISO()) {
         if (q) {
           c.qty += q;
           c.qtyAmount += a.amount;
-          if (e.category === 'feed') C.feedBuys.push({ date: e.date, qty: q });
+          if (e.category === 'feed') C.feedBuys.push({ date: e.date, qty: q, feedType: e.feedType || '' });
         } else c.noQty++;
+        if (e.category === 'feed') {
+          const t = (R.feedByType[e.feedType || ''] ||= blankFeed());
+          t.amount += a.amount;
+          t.entries++;
+          if (q) {
+            t.qty += q;
+            t.qtyAmount += a.amount;
+          }
+        }
         C.cash.expensesPaid += a.amount - creditParts[i];
       } else {
         R.sales += a.amount;
@@ -169,10 +182,13 @@ export function computeAll(state, today = todayISO()) {
           g.qty += q;
           g.amount += a.amount;
         } else if (prod === 'birds') {
+          const w = allocQty(e, a, 'weight');
           R.birds.qty += q;
-          R.birds.weight += allocQty(e, a, 'weight');
+          R.birds.weight += w;
           R.birds.amount += a.amount;
-          if (q) C.birdEvents.push({ date: e.date, delta: -q, kind: 'sold' });
+          if (w) R.birds.weightAmount += a.amount;
+          // الفرزة المتسجلة في اليومية اتخصمت من العدد وقتها، فبيعها ما يخصمش تاني.
+          if (q && !e.culled) C.birdEvents.push({ date: e.date, delta: -q, kind: 'sold' });
         } else if (R[prod]) {
           R[prod].amount += a.amount;
           if (q) R[prod].qty = (R[prod].qty || 0) + q;
@@ -246,17 +262,21 @@ export function computeAll(state, today = todayISO()) {
         const R = monthOf(C, e.month || ymOf(e.date));
         R.count++;
         R.deaths += e.deaths || 0;
+        R.culls += e.culls || 0;
         const span = e.days || 1;
         if (e.trays) {
           R.producedTrays += e.trays;
           R.producedDays += span;
+          for (const [g, q] of Object.entries(e.grades || {})) if (q) R.producedByGrade[g] = (R.producedByGrade[g] || 0) + q;
         }
         if (e.feed) {
           R.feedLogged += e.feed;
           R.feedLoggedDays += span;
+          (R.feedByType[e.feedType || ''] ||= blankFeed()).used += e.feed;
         }
         if (e.weight) R.weightSamples.push({ date: e.date, grams: e.weight });
         if (e.deaths) C.birdEvents.push({ date: e.date, delta: -e.deaths * QTY, kind: 'deaths' });
+        if (e.culls) C.birdEvents.push({ date: e.date, delta: -e.culls * QTY, kind: 'culls' });
         break;
       }
       case 'count': {
@@ -332,6 +352,14 @@ export function computeAll(state, today = todayISO()) {
   return { cycles, parties, invoices, general, today, entries };
 }
 
+function addFeedTypes(into, from) {
+  for (const [t, v] of Object.entries(from)) {
+    const x = (into[t] ||= blankFeed());
+    for (const k of Object.keys(x)) x[k] += v[k] || 0;
+  }
+  return into;
+}
+
 // عدد الأيام المشتركة بين فترتين (شاملة الطرفين).
 function overlapDays(a1, a2, b1, b2) {
   const lo = a1 > b1 ? a1 : b1;
@@ -371,7 +399,7 @@ function finishCycle(C, state, today) {
   if ((cycle.status || 'active') === 'active' && ymOf(today) > last) last = ymOf(today);
   C.monthList = monthsRange(first, last).map((m) => monthOf(C, m));
 
-  const totals = { sales: 0, expenses: 0, opRevenue: 0, opExpenses: 0, opNet: 0, capExpenses: 0, capRevenue: 0, capNet: 0, net: 0, deaths: 0, producedTrays: 0, eggs: 0, eggsAmount: 0, birdsSold: 0, weightSold: 0, birdsAmount: 0, feedQty: 0, feedAmount: 0 };
+  const totals = { sales: 0, expenses: 0, opRevenue: 0, opExpenses: 0, opNet: 0, capExpenses: 0, capRevenue: 0, capNet: 0, net: 0, deaths: 0, culls: 0, producedTrays: 0, eggs: 0, eggsAmount: 0, birdsSold: 0, weightSold: 0, birdsAmount: 0, birdsWeightAmount: 0, feedQty: 0, feedAmount: 0, feedByType: {}, producedByGrade: {} };
   for (const r of C.monthList) {
     r.phase = C.phaseOf(r.month);
     r.pre = r.phase !== 'regular';
@@ -387,12 +415,15 @@ function finishCycle(C, state, today) {
     r.days = cycle.startDate ? overlapDays(from, to, cycle.startDate, endDate) : daysInMonth(r.month);
     r.birdsStart = C.birdsAt(addDays(from, -1)) || C.birdsAt(cycle.startDate && cycle.startDate > from ? cycle.startDate : from);
     r.birdsEnd = C.birdsAt(to < endDate ? to : endDate);
-    for (const k of ['sales', 'expenses', 'opRevenue', 'opExpenses', 'opNet', 'capExpenses', 'capRevenue', 'capNet', 'deaths', 'producedTrays']) totals[k] += r[k];
+    for (const k of ['sales', 'expenses', 'opRevenue', 'opExpenses', 'opNet', 'capExpenses', 'capRevenue', 'capNet', 'deaths', 'culls', 'producedTrays']) totals[k] += r[k];
     totals.eggs += r.eggs.qty;
     totals.eggsAmount += r.eggs.amount;
     totals.birdsSold += r.birds.qty;
     totals.weightSold += r.birds.weight;
     totals.birdsAmount += r.birds.amount;
+    totals.birdsWeightAmount += r.birds.weightAmount;
+    addFeedTypes(totals.feedByType, r.feedByType);
+    for (const [g, q] of Object.entries(r.producedByGrade)) totals.producedByGrade[g] = (totals.producedByGrade[g] || 0) + q;
     const f = r.byCategory.feed;
     if (f) {
       totals.feedQty += f.qty;
@@ -510,6 +541,8 @@ export function monthKpis(r, { kg = 1000 } = {}) {
     layRate: producedPerDay && birds ? (producedPerDay * EGGS_PER_TRAY) / birds : null,
     deaths: r.deaths,
     mortality: r.birdsStart ? r.deaths / r.birdsStart : null,
+    culls: r.culls,
+    cullRate: r.birdsStart ? r.culls / r.birdsStart : null,
     net: r.opNet + r.capNet,
     margin: r.opRevenue ? r.opNet / r.opRevenue : null,
   };
@@ -540,12 +573,13 @@ function cycleKpis(C, state) {
     settledMonths: settled.length,
     placed,
     mortality: placed ? t.deaths / placed : null,
+    cullRate: placed ? t.culls / placed : null,
     // التسمين: معامل التحويل = كيلو علف ÷ كيلو لحم مباع، وتكلفة كيلو اللحم.
     weightKg,
     avgWeight: t.birdsSold && weightKg ? weightKg / (t.birdsSold / QTY) : null,
     fcr: feedKg && weightKg ? feedKg / weightKg : null,
     costPerKg: weightKg ? mulDiv(t.expenses, QTY, t.weightSold) : null,
-    pricePerKg: weightKg ? mulDiv(t.birdsAmount, QTY, t.weightSold) : null,
+    pricePerKg: weightKg ? mulDiv(t.birdsWeightAmount, QTY, t.weightSold) : null,
     lastWeight: lastWeight ? { date: lastWeight.date, grams: lastWeight.weight } : null,
   };
 }
@@ -562,7 +596,9 @@ export function aggregateMonths(rows) {
   out.closed = rows.length > 0 && rows.every((r) => r.closed);
   out.anyClosed = rows.some((r) => r.closed);
   for (const r of rows) {
-    for (const k of ['count', 'sales', 'capSales', 'expenses', 'capExpenses', 'opExpenses', 'opRevenue', 'capRevenue', 'opNet', 'capNet', 'deaths', 'producedTrays', 'producedDays', 'feedLogged', 'feedLoggedDays', 'days', 'unallocated']) out[k] += r[k];
+    for (const k of ['count', 'sales', 'capSales', 'expenses', 'capExpenses', 'opExpenses', 'opRevenue', 'capRevenue', 'opNet', 'capNet', 'deaths', 'culls', 'producedTrays', 'producedDays', 'feedLogged', 'feedLoggedDays', 'days', 'unallocated']) out[k] += r[k];
+    for (const [g, q] of Object.entries(r.producedByGrade)) out.producedByGrade[g] = (out.producedByGrade[g] || 0) + q;
+    addFeedTypes(out.feedByType, r.feedByType);
     out.eggs.qty += r.eggs.qty;
     out.eggs.amount += r.eggs.amount;
     for (const [g, v] of Object.entries(r.eggs.byGrade)) {
@@ -634,13 +670,14 @@ function monthsBefore(date, n) {
 }
 
 // سعر وحدة بند (العلف أساساً): المتوسط المرجّح لمشتريات آخر «months» شهور حتى التاريخ (كل الدورات)، وآخر سعر.
-export function unitPriceStats(state, category, date, { months = PRICE_CHECK.months, excludeId = null } = {}) {
+// feedType: لنوع علف بعينه.
+export function unitPriceStats(state, category, date, { months = PRICE_CHECK.months, excludeId = null, feedType = null } = {}) {
   const from = monthsBefore(date, months);
   let qty = 0;
   let amount = 0;
   let count = 0;
   let last = null;
-  for (const e of activeEntries(state, (x) => x.kind === 'expense' && x.category === category && x.qty > 0 && x.id !== excludeId && x.date <= date)) {
+  for (const e of activeEntries(state, (x) => x.kind === 'expense' && x.category === category && x.qty > 0 && x.id !== excludeId && x.date <= date && (!feedType || x.feedType === feedType))) {
     if (e.date >= from) {
       qty += e.qty;
       amount += e.amount;

@@ -9,8 +9,9 @@ import { computeAll, farmData } from './calc.js';
 import { effectiveDate, joinByBirds, removeStake, sellStake, sharesAt, splitAmount } from './shares-math.js';
 
 // تقسيم مبلغ (وكمية اختيارية) على دورات بعدد طيور كل دورة في تاريخ.
+// عدد الطيور في تاريخ لا يعتمد على «النهارده»، فنستخدم حساب اليوم المحفوظ بدل إعادة حساب كل الدورات لتاريخ آخر.
 export function allocsByBirds(state, cycleIds, date, amount, qty = null) {
-  const data = farmData(state, date);
+  const data = farmData(state);
   const birds = cycleIds.map((id) => data.cycles.get(id)?.birdsAt(date) || 0);
   if (!birds.some((b) => b > 0)) throw new Error('لا يوجد عدد طيور لهذه الدورات في هذا التاريخ — قسّم بالكمية أو بمبالغ يدوية');
   const amounts = splitAmount(amount, birds);
@@ -64,7 +65,7 @@ function simulate(state, extra = [], keep = () => true) {
 const posIn = (d, cycleId, personId) => d.cycles.get(cycleId)?.people.get(personId)?.position || 0;
 
 const currentStakes = (state, cycleId, date) => {
-  const C = farmData(state, date).cycles.get(cycleId);
+  const C = farmData(state).cycles.get(cycleId); // الحصص في تاريخ لا تعتمد على «النهارده»
   if (!C) throw new Error('الدورة غير موجودة');
   const st = sharesAt(C.shares, date);
   return { C, stakes: st ? st.stakes.map((s) => ({ personId: s.personId, num: s.num, den: s.den })) : [] };

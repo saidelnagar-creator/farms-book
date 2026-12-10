@@ -59,3 +59,19 @@ export function sha256Bytes(bytes) {
 export function sha256(text) {
   return sha256Bytes(new TextEncoder().encode(text));
 }
+
+const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+
+// نفس الناتج لكن بالتشفير الأصلي في المتصفح (أسرع كثيراً ولا يجمّد الواجهة)، وإلا بالجافاسكربت.
+export async function sha256Async(text) {
+  const bytes = new TextEncoder().encode(text);
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle) {
+    try {
+      return hex(await subtle.digest('SHA-256', bytes));
+    } catch {
+      /* سياق غير آمن: الجافاسكربت */
+    }
+  }
+  return sha256Bytes(bytes);
+}

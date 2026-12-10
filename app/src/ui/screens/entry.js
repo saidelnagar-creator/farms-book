@@ -1,12 +1,15 @@
 // تفاصيل أي قيد: البيانات، التقسيم على الدورات، الآجل، سجل التعديل/الإلغاء، وأزرار التعديل والإلغاء.
 import { h } from '../dom.js';
 import { ctx, F } from '../ctx.js';
-import { badge, empty, kv, list, row, sectionTitle } from '../components.js';
-import { describeEntry, entity } from '../../core/engine.js';
+import { badge, checkbox, chips, empty, field, kv, list, openSheet, pickButton, row, sectionTitle, stat } from '../components.js';
+import { describeEntry, entity, listEntities } from '../../core/engine.js';
+import { PRODUCTS } from '../../core/modules/farms/config.js';
+import { searchEntries, warmSearch } from '../../core/modules/farms/reports.js';
+import { addDays, addMonths, ymOf } from '../../core/util.js';
 import { farmData } from '../../core/modules/farms/calc.js';
 import { formatShare } from '../../core/shares.js';
 import { voidEntryFlow } from '../forms-common.js';
-import { entryList, entryRow, ui } from '../widgets.js';
+import { collator, entryList, entryRow, ui } from '../widgets.js';
 import { expenseForm, partyPayForm, saleForm } from '../forms/money.js';
 import { paymentForm } from '../forms/partners.js';
 import { countForm, flockForm, logForm } from '../forms/farm.js';
@@ -74,25 +77,165 @@ export function entryScreen({ id }) {
   };
 }
 
-// كل الحركات مع بحث.
+// ---------- كل الحركات: بحث وفلترة ----------
+const GROUPS = [
+  { value: '', label: 'الكل' },
+  { value: 'expense', label: 'مصروفات' },
+  { value: 'sale', label: 'مبيعات' },
+  { value: 'payment', label: 'دفعات الشركاء' },
+  { value: 'party', label: 'سداد/تحصيل' },
+  { value: 'log', label: 'اليومية والجرد' },
+  { value: 'setup', label: 'حصص ونقل رصيد' },
+];
+const PERIODS = [
+  { value: 'all', label: 'كل الوقت' },
+  { value: 'month', label: 'الشهر ده' },
+  { value: 'prev', label: 'الشهر اللي فات' },
+  { value: '3m', label: 'آخر 3 شهور' },
+  { value: 'year', label: 'السنة دي' },
+  { value: 'custom', label: 'فترة محددة' },
+];
+const STATUS = [
+  { value: 'active', label: 'السارية' },
+  { value: 'voided', label: 'الملغاة' },
+  { value: 'all', label: 'الكل' },
+];
+const BLANK = { q: '', group: '', period: 'all', from: '', to: '', cycleId: '', farmId: '', category: '', product: '', feedType: '', personId: '', status: 'active', credit: false };
+
+// فتح «كل الحركات» بفلاتر جاهزة (من شاشة الطرف أو الدورة).
+export function openEntries(filters = {}) {
+  Object.assign(ui('entries', BLANK), BLANK, filters);
+  ctx.nav('#/entries');
+}
+
+function periodRange(f) {
+  const today = ctx.today();
+  const m = ymOf(today);
+  switch (f.period) {
+    case 'month':
+      return [`${m}-01`, today];
+    case 'prev':
+      return [`${addMonths(m, -1)}-01`, addDays(`${m}-01`, -1)];
+    case '3m':
+      return [`${addMonths(m, -2)}-01`, today];
+    case 'year':
+      return [`${m.slice(0, 4)}-01-01`, today];
+    case 'custom':
+      return [f.from || null, f.to || null];
+    default:
+      return [null, null];
+  }
+}
+
+const byName = (kind) => listEntities(ctx.state, kind, { archived: true }).sort((a, b) => (a.order ?? 50) - (b.order ?? 50) || collator.compare(a.name, b.name));
+
+// الفلاتر الإضافية النشطة كأزرار تتشال بلمسة.
+function activeChips(f, redraw) {
+  const nm = (kind, id) => entity(ctx.state, kind, id)?.name || '؟';
+  const items = [
+    f.cycleId && ['cycleId', `الدورة: ${cycleLabel(cycleById(f.cycleId))}`],
+    f.farmId && ['farmId', `المزرعة: ${nm('farm', f.farmId)}`],
+    f.category && ['category', `البند: ${nm('category', f.category)}`],
+    f.feedType && ['feedType', `العلف: ${nm('feedType', f.feedType)}`],
+    f.product && ['product', `المنتج: ${PRODUCTS[f.product]?.name || f.product}`],
+    f.personId && ['personId', `الطرف: ${nm('person', f.personId)}`],
+    f.credit && ['credit', 'الآجل بس'],
+    f.status !== 'active' && ['status', STATUS.find((x) => x.value === f.status)?.label || ''],
+  ].filter(Boolean);
+  if (!items.length) return null;
+  return h(
+    'div',
+    { class: 'chips filters' },
+    items.map(([k, label]) => h('button', { type: 'button', class: 'chip on', text: `${label} ✕`, 'aria-label': `شيل فلتر ${label}`, onclick: () => ((f[k] = BLANK[k]), redraw()) })),
+    h('button', { type: 'button', class: 'chip', text: 'مسح الكل', onclick: () => (Object.assign(f, { ...BLANK, q: f.q, group: f.group, period: f.period }), redraw()) }),
+  );
+}
+
+function filtersSheet(f, done) {
+  openSheet('فلاتر الحركات', (body, close) => {
+    const pick = (opts, v, title) => pickButton([{ value: '', label: 'الكل' }, ...opts], v || '', { title, label: title });
+    const cyc = pick(byName('cycle').map((c) => ({ value: c.id, label: cycleLabel(c), hint: c.archived ? 'مؤرشفة' : '' })), f.cycleId, 'الدورة');
+    const farm = pick(byName('farm').map((x) => ({ value: x.id, label: x.name })), f.farmId, 'المزرعة');
+    const cat = pick(byName('category').map((x) => ({ value: x.id, label: x.name })), f.category, 'بند المصروف');
+    const ft = pick(byName('feedType').map((x) => ({ value: x.id, label: x.name })), f.feedType, 'نوع العلف');
+    const prod = pick(Object.entries(PRODUCTS).map(([value, p]) => ({ value, label: p.name })), f.product, 'المنتج');
+    const who = pick(byName('person').map((x) => ({ value: x.id, label: x.name, hint: [x.supplier ? 'مورد' : '', x.customer ? 'تاجر' : ''].filter(Boolean).join(' · ') })), f.personId, 'المورد/التاجر/الشريك');
+    const status = pickButton(STATUS, f.status, { title: 'الحالة', label: 'الحالة' });
+    const credit = checkbox('الآجل بس (اللي فيه جزء متسجلش كاش)', !!f.credit);
+    const from = h('input', { type: 'date', value: f.from || '' });
+    const to = h('input', { type: 'date', value: f.to || '' });
+    body.append(
+      field('الدورة', cyc),
+      field('المزرعة', farm),
+      field('الطرف (مورد، تاجر، أو شريك)', who),
+      field('بند المصروف', cat),
+      field('نوع العلف', ft),
+      field('المنتج المباع', prod),
+      h('div', { class: 'grid2' }, field('من تاريخ', from), field('إلى تاريخ', to)),
+      field('الحالة', status),
+      credit,
+      h(
+        'div',
+        { class: 'btn-row' },
+        h('button', {
+          type: 'button',
+          class: 'btn primary',
+          text: 'عرض',
+          onclick: () => {
+            Object.assign(f, { cycleId: cyc.value, farmId: farm.value, category: cat.value, feedType: ft.value, product: prod.value, personId: who.value, status: status.value, credit: credit.input.checked });
+            if (from.value || to.value) Object.assign(f, { period: 'custom', from: from.value, to: to.value });
+            close();
+            done();
+          },
+        }),
+        h('button', { type: 'button', class: 'btn', text: 'مسح الفلاتر', onclick: () => (Object.assign(f, { ...BLANK, q: f.q }), close(), done()) }),
+      ),
+    );
+  });
+}
+
 export function entriesScreen() {
-  const f = ui('entries', { q: '' });
+  const f = ui('entries', BLANK);
+  const top = h('div', {});
   const box = h('div', {});
-  const draw = () => {
-    const q = f.q;
-    const all = ctx.state.entries
-      .filter((e) => {
-        if (!q) return true;
-        const d = describeEntry(ctx.state, e);
-        const who = [e.personId, e.partyId, e.fromId, e.toId].filter(Boolean).map((p) => entity(ctx.state, 'person', p)?.name || '').join(' ');
-        return `${d.title} ${d.cycles} ${who} ${e.note || ''} ${e.date}`.includes(q);
-      })
-      .slice()
-      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-    box.replaceChildren(entryList(all));
+  const drawList = () => {
+    const [from, to] = periodRange(f);
+    const res = searchEntries(ctx.state, { ...f, from, to });
+    const t = res.totals;
+    box.replaceChildren(
+      h('div', { class: 'stats' }, stat('الحركات', F.num(t.count), { pg: 'entries', pk: 'entries|count' }), stat('الوارد', F.money(t.in), { valueClass: t.in ? 'pos' : '', pg: 'entries' }), stat('المنصرف', F.money(t.out), { valueClass: t.out ? 'neg' : '', pg: 'entries' })),
+      entryList(res.entries, { cycleId: f.cycleId || null, emptyText: 'مفيش حركات بالشروط دي' }),
+    );
   };
-  const search = h('input', { class: 'search', type: 'search', placeholder: 'بحث: اسم، بند، دورة، تاريخ…', value: f.q, 'aria-label': 'بحث' });
-  search.addEventListener('input', () => ((f.q = search.value.trim()), draw()));
-  draw();
-  return { title: 'كل الحركات', body: h('div', {}, search, box) };
+  const extraCount = () => ['cycleId', 'farmId', 'category', 'feedType', 'product', 'personId', 'credit'].filter((k) => f[k]).length + (f.status !== 'active' ? 1 : 0);
+  const drawTop = () => {
+    const [from, to] = periodRange(f);
+    // replaceChildren تكتب null كنص، فالعناصر الاختيارية تتشال قبلها.
+    const parts = [
+      chips(GROUPS, f.group, (v) => ((f.group = v), drawList())),
+      chips(PERIODS, f.period, (v) => {
+        f.period = v;
+        if (v === 'custom') return filtersSheet(f, redraw);
+        redraw();
+      }),
+      f.period === 'custom' && (from || to) ? h('div', { class: 'muted small', text: `الفترة: ${from ? F.date(from) : 'البداية'} ← ${to ? F.date(to) : 'النهارده'}` }) : null,
+      h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', text: extraCount() ? `فلاتر (${F.num(extraCount())})` : 'فلاتر: الدورة، البند، الطرف…', onclick: () => filtersSheet(f, redraw) })),
+      activeChips(f, redraw),
+    ];
+    top.replaceChildren(...parts.filter(Boolean));
+  };
+  const redraw = () => {
+    drawTop();
+    drawList();
+  };
+  const search = h('input', { class: 'search', type: 'search', placeholder: 'بحث: بند، تاجر، دورة، ملاحظة، مبلغ، تاريخ…', value: f.q, 'aria-label': 'بحث' });
+  let timer = null;
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ((f.q = search.value.trim()), drawList()), 180);
+  });
+  redraw();
+  const idle = globalThis.requestIdleCallback || ((fn) => setTimeout(fn, 400));
+  idle(() => warmSearch(ctx.state));
+  return { title: 'كل الحركات', body: h('div', {}, search, top, box) };
 }
